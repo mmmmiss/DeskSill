@@ -1,0 +1,79 @@
+appId: com.desksill.app
+productName: DeskSill
+compression: maximum
+afterPack: scripts/after-pack.mjs
+electronLanguages:
+  - zh-CN
+  - en-US
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - "!dist-electron/**/*.map"
+  - build/icon.png
+  - build/icon.ico
+  - package.json
+  - "!node_modules/**/*"
+  - node_modules/sql.js/package.json
+  - node_modules/sql.js/dist/sql-wasm.js
+  - node_modules/sql.js/dist/sql-wasm.wasm
+win:
+  icon: build/icon.ico
+  signAndEditExecutable: false
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+portable:
+  artifactName: "${productName}-${version}-portable.${ext}"
+  # Workaround for electron-builder@25.1.8 NsisTarget.js:235: only `true` skips
+  # defining UNPACK_DIR_NAME so each portable launch extracts to its own $PLUGINSDIR\app
+  # and second-instance can properly wake the running window instead of hitting file locks.
+  unpackDirName: true
+nsis:
+  artifactName: "${productName}-${version}-Setup.${ext}"
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DeskSill
+  differentialPackage: false
+mac:
+  icon: build/icon.icns
+  category: public.app-category.productivity
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+dmg:
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+  title: "${productName} ${version}"
+  internetEnabled: false
+  contents:
+    - x: 140
+      y: 180
+      type: file
+    - x: 420
+      y: 180
+      type: link
+      path: /Applications
+asarUnpack:
+  - "node_modules/sql.js/dist/sql-wasm.wasm"
+extraResources:
+  - from: resources/media
+    to: media

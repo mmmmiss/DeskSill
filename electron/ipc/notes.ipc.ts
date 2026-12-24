@@ -1,0 +1,351 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { ipcMain } from 'electron';
+import { getDb } from '../db/database';
+import { parseMarkdownFile, serializeFrontmatter } from '../utils/markdownMeta';
+import { normalizeRelPath, resolveSafeSubPath, sanitizeFileName } from '../workspace';
+
+interface RawNoteRow {
+  path: string;
+  title: string;
+  folder: string;
+  tags_json: string;
+  pinned: number;
+  excerpt: string;
+  word_count: number;
+  links_json: string;
+  updated_at: string;
+  created_at: string;
+}
+
+function hydrateNoteMeta(row: RawNoteRow) {
+  let tags: string[] = [];
+  let links: string[] = [];
+  try {
+    tags = JSON.parse(row.tags_json || '[]');
+  } catch {
+    tags = [];
+  }
+  try {
+    links = JSON.parse(row.links_json || '[]');
+  } catch {
+    links = [];
+  }
+  return {
+    path: row.path,
+    title: row.title,
+    folder: row.folder,
+    tags,
+    pinned: Number(row.pinned) === 1,
+    excerpt: row.excerpt,
+    word_count: Number(row.word_count || 0),
+    links,
+    updated_at: row.updated_at,
+    created_at: row.created_at,
+  };
+}
+
+function listAllFolders(notesRoot: string): string[] {
+  const folders = new Set<string>();
+  function walk(dir: string) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || !entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      folders.add(normalizeRelPath(path.relative(notesRoot, full)));
+      walk(full);
+    }
+  }
+  walk(notesRoot);
+  return Array.from(folders).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+}
+
+export function registerNotesIpc(getWorkspacePath: () => string): void {
+  const notesRoot = () => path.join(getWorkspacePath(), 'notes');
+  const assetsRoot = () => path.join(getWorkspacePath(), 'assets');
+
+  function upsertNoteIndex(relPath: string, fullPath: string, raw: string) {
+    const db = getDb();
+    const stat = fs.statSync(fullPath);
+    const parsed = parseMarkdownFile(raw, path.basename(fullPath, '.md'));
+    const folderRaw = normalizeRelPath(path.dirname(relPath));
+    const folder = folderRaw === '.' ? '' : folderRaw;
+    const createdAt = parsed.createdAt || stat.birthtime.toISOString();
+    const updatedAt = parsed.updatedAt || stat.mtime.toISOString();
+
+    db.run(
+      `INSERT OR REPLACE INTO notes_index
+       (path, title, folder, tags_json, pinned, excerpt, word_count, links_json, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        relPath,
+        parsed.title,
+        folder,
+        JSON.stringify(parsed.tags),
+        parsed.pinned ? 1 : 0,
+        parsed.excerpt,
+        parsed.wordCount,
+        JSON.stringify(parsed.links),
+        updatedAt,
+        createdAt,
+      ],
+      true
+    );
+
+    return {
+      path: relPath,
+      title: parsed.title,
+      folder,
+      tags: parsed.tags,
+      pinned: parsed.pinned,
+      excerpt: parsed.excerpt,
+      word_count: parsed.wordCount,
+      links: parsed.links,
+      updated_at: updatedAt,
+      created_at: createdAt,
+      content: parsed.body,
+      frontmatter: parsed.frontmatter,
+    };
+  }
+
+  ipcMain.handle('notes:list', () => {
+    const rows = getDb().all<RawNoteRow>(
+      'SELECT * FROM notes_index ORDER BY pinned DESC, updated_at DESC'
+    );
+    return rows.map(hydrateNoteMeta);
+  });
+
+  ipcMain.handle('notes:listFolders', () => {
+    return listAllFolders(notesRoot());
+  });
+
+  ipcMain.handle('notes:createFolder', (_e, folderPath: string) => {
+    const rawSegs = String(folderPath || '')
+      .split(/[\\/]/)
+      .map((seg) => seg.trim())
+      .filter((seg) => seg.length > 0 && !/^[.]+$/.test(seg));
+    if (rawSegs.length === 0) {
+      throw new Error('文件夹名称不能为空');
+    }
+    const cleaned = normalizeRelPath(rawSegs.map((seg) => sanitizeFileName(seg)).join('/'));
+    const full = resolveSafeSubPath(notesRoot(), cleaned);
+    fs.mkdirSync(full, { recursive: true });
+    return cleaned;
+  });
+
+  ipcMain.handle('notes:get', (_e, relPath: string) => {
+    const cleanRel = normalizeRelPath(relPath);
+    const full = resolveSafeSubPath(notesRoot(), cleanRel);
+    if (!fs.existsSync(full)) {
+      throw new Error(`Note not found: ${cleanRel}`);
+    }
+    const raw = fs.readFileSync(full, 'utf-8');
+    const stat = fs.statSync(full);
+    const parsed = parseMarkdownFile(raw, path.basename(full, '.md'));
+    const folderRaw = normalizeRelPath(path.dirname(cleanRel));
+    return {
+      path: cleanRel,
+      title: parsed.title,
+      folder: folderRaw === '.' ? '' : folderRaw,
+      tags: parsed.tags,
+      pinned: parsed.pinned,
+      excerpt: parsed.excerpt,
+      word_count: parsed.wordCount,
+      links: parsed.links,
+      updated_at: parsed.updatedAt || stat.mtime.toISOString(),
+      created_at: parsed.createdAt || stat.birthtime.toISOString(),
+      content: parsed.body,
+      frontmatter: parsed.frontmatter,
+    };
+  });
+
+  ipcMain.handle(
+    'notes:create',
+    (
+      _e,
+      payload: {
+        folder?: string;
+        title: string;
+        tags?: string[];
+        content: string;
+      }
+    ) => {
+      const root = notesRoot();
+      const folder = normalizeRelPath(payload.folder || '');
+      const dir = folder ? resolveSafeSubPath(root, folder) : root;
+      fs.mkdirSync(dir, { recursive: true });
+
+      const baseName = sanitizeFileName(payload.title || '新建笔记');
+      let fileName = `${baseName}.md`;
+      let counter = 1;
+      while (fs.existsSync(path.join(dir, fileName))) {
+        fileName = `${baseName}-${counter++}.md`;
+      }
+      const fullPath = path.join(dir, fileName);
+      const relPath = normalizeRelPath(path.relative(root, fullPath));
+      const now = new Date().toISOString();
+      const raw =
+        serializeFrontmatter({
+          title: payload.title.trim() || baseName,
+          tags: payload.tags || [],
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+        }) + (payload.content || '');
+      fs.writeFileSync(fullPath, raw, 'utf-8');
+      return upsertNoteIndex(relPath, fullPath, raw);
+    }
+  );
+
+  ipcMain.handle(
+    'notes:save',
+    (
+      _e,
+      payload: {
+        path: string;
+        title?: string;
+        tags?: string[];
+        pinned?: boolean;
+        content: string;
+      }
+    ) => {
+      const root = notesRoot();
+      const relPath = normalizeRelPath(payload.path);
+      const fullPath = resolveSafeSubPath(root, relPath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+
+      let existingParsed = {
+        title: path.basename(fullPath, '.md'),
+        tags: [] as string[],
+        pinned: false,
+        createdAt: new Date().toISOString(),
+      };
+      if (fs.existsSync(fullPath)) {
+        const old = parseMarkdownFile(fs.readFileSync(fullPath, 'utf-8'), path.basename(fullPath, '.md'));
+        existingParsed = {
+          title: old.title,
+          tags: old.tags,
+          pinned: old.pinned,
+          createdAt: old.createdAt || new Date().toISOString(),
+        };
+      }
+
+      const now = new Date().toISOString();
+      const raw =
+        serializeFrontmatter({
+          title: (payload.title ?? existingParsed.title).trim() || '未命名笔记',
+          tags: payload.tags ?? existingParsed.tags,
+          pinned: payload.pinned ?? existingParsed.pinned,
+          createdAt: existingParsed.createdAt,
+          updatedAt: now,
+        }) + (payload.content ?? '');
+
+      const tmp = `${fullPath}.tmp`;
+      fs.writeFileSync(tmp, raw, 'utf-8');
+      fs.renameSync(tmp, fullPath);
+      return upsertNoteIndex(relPath, fullPath, raw);
+    }
+  );
+
+  ipcMain.handle('notes:rename', (_e, oldPath: string, newTitleOrPath: string) => {
+    const root = notesRoot();
+    const oldRel = normalizeRelPath(oldPath);
+    const oldFull = resolveSafeSubPath(root, oldRel);
+    if (!fs.existsSync(oldFull)) throw new Error(`Note not found: ${oldRel}`);
+    const trimmedTarget = String(newTitleOrPath || '').trim();
+    if (!trimmedTarget) throw new Error('新名称不能为空');
+
+    const raw = fs.readFileSync(oldFull, 'utf-8');
+    const parsed = parseMarkdownFile(raw, path.basename(oldFull, '.md'));
+
+    let targetRel: string;
+    if (newTitleOrPath.includes('/') || newTitleOrPath.endsWith('.md')) {
+      const normalized = normalizeRelPath(newTitleOrPath);
+      targetRel = normalized.endsWith('.md') ? normalized : `${normalized}.md`;
+    } else {
+      const dir = path.dirname(oldRel);
+      const safeName = `${sanitizeFileName(newTitleOrPath)}.md`;
+      targetRel = normalizeRelPath(dir === '.' ? safeName : `${dir}/${safeName}`);
+    }
+
+    const newFull = resolveSafeSubPath(root, targetRel);
+    fs.mkdirSync(path.dirname(newFull), { recursive: true });
+    if (newFull !== oldFull && fs.existsSync(newFull)) {
+      throw new Error('目标路径已存在同名笔记');
+    }
+
+    const newTitle = path.basename(targetRel, '.md');
+    const now = new Date().toISOString();
+    const updatedRaw =
+      serializeFrontmatter({
+        title: newTitle,
+        tags: parsed.tags,
+        pinned: parsed.pinned,
+        createdAt: parsed.createdAt || now,
+        updatedAt: now,
+      }) + parsed.body;
+
+    fs.writeFileSync(newFull, updatedRaw, 'utf-8');
+    if (newFull !== oldFull) {
+      fs.unlinkSync(oldFull);
+      getDb().run('DELETE FROM notes_index WHERE path = ?', [oldRel], true);
+    }
+    return upsertNoteIndex(targetRel, newFull, updatedRaw);
+  });
+
+  ipcMain.handle('notes:remove', (_e, relPath: string) => {
+    const cleanRel = normalizeRelPath(relPath);
+    const full = resolveSafeSubPath(notesRoot(), cleanRel);
+    if (fs.existsSync(full)) fs.unlinkSync(full);
+    getDb().run('DELETE FROM notes_index WHERE path = ?', [cleanRel], true);
+  });
+
+  ipcMain.handle('notes:getBacklinks', (_e, notePath: string, title: string) => {
+    const db = getDb();
+    const rows = db.all<RawNoteRow>('SELECT path, title, links_json, excerpt FROM notes_index WHERE path != ?', [
+      normalizeRelPath(notePath),
+    ]);
+    const cleanTitle = title.trim().toLowerCase();
+    const cleanBase = path.basename(notePath, '.md').toLowerCase();
+    const cleanRelNoExt = normalizeRelPath(notePath).replace(/\.md$/i, '').toLowerCase();
+
+    const matches = [];
+    for (const row of rows) {
+      let links: string[] = [];
+      try {
+        links = JSON.parse(row.links_json || '[]');
+      } catch {
+        continue;
+      }
+      const hit = links.some((l) => {
+        const norm = l.trim().toLowerCase().replace(/\.md$/i, '');
+        return norm === cleanTitle || norm === cleanBase || norm === cleanRelNoExt;
+      });
+      if (hit) {
+        matches.push({
+          sourcePath: row.path,
+          sourceTitle: row.title,
+          snippet: row.excerpt,
+        });
+      }
+    }
+    return matches;
+  });
+
+  ipcMain.handle('notes:saveAsset', (_e, payload: { filename: string; base64: string }) => {
+    const dir = assetsRoot();
+    fs.mkdirSync(dir, { recursive: true });
+    const rawExt = (path.extname(payload.filename || '.png') || '.png').toLowerCase();
+    const ALLOWED_ASSET_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
+    const ext = ALLOWED_ASSET_EXTS.has(rawExt) ? rawExt : '.png';
+    const safeStem = sanitizeFileName(path.basename(payload.filename || 'image', rawExt));
+    const uniqueName = `${Date.now()}-${safeStem}${ext}`;
+    const fullPath = path.join(dir, uniqueName);
+    const cleaned = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '');
+    fs.writeFileSync(fullPath, Buffer.from(cleaned, 'base64'));
+    return {
+      relativePath: `assets/${uniqueName}`,
+      assetUrl: `workbench-asset://assets/${encodeURIComponent(uniqueName)}`,
+    };
+  });
+}

@@ -1,0 +1,114 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, payload: T) => cb(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+const api = {
+  system: {
+    getConfig: () => ipcRenderer.invoke('system:getConfig'),
+    updateConfig: (patch: unknown) => ipcRenderer.invoke('system:updateConfig', patch),
+    chooseWorkspaceDir: () => ipcRenderer.invoke('system:chooseWorkspaceDir'),
+    openWorkspaceDir: () => ipcRenderer.invoke('system:openWorkspaceDir'),
+    openExternalUrl: (url: string) => ipcRenderer.invoke('system:openExternalUrl', url),
+    exportBackupZip: () => ipcRenderer.invoke('system:exportBackupZip'),
+    reindexWorkspace: () => ipcRenderer.invoke('system:reindexWorkspace'),
+    getAppInfo: () => ipcRenderer.invoke('system:getAppInfo'),
+    notify: (title: string, body: string) => ipcRenderer.invoke('system:notify', title, body),
+    toggleFloatingTimer: (show?: boolean) => ipcRenderer.invoke('system:toggleFloatingTimer', show),
+    isFloatingTimerOpen: () => ipcRenderer.invoke('system:isFloatingTimerOpen'),
+    openFocusScreen: () => ipcRenderer.invoke('system:openFocusScreen'),
+    closeFocusScreen: () => ipcRenderer.invoke('system:closeFocusScreen'),
+    isFocusScreenOpen: () => ipcRenderer.invoke('system:isFocusScreenOpen'),
+    onFocusConfigSync: (cb: (cfg: unknown) => void) => subscribe('focus:config-sync', cb),
+    onFocusScreenClosed: (cb: () => void) => subscribe('focus:closed', () => cb()),
+    onImmersiveChanged: (cb: (immersive: boolean) => void) =>
+      subscribe('focus:immersive-changed', cb),
+    windowMinimize: () => ipcRenderer.invoke('window:minimize'),
+    windowToggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+    windowClose: () => ipcRenderer.invoke('window:close'),
+    windowIsMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    onWindowMaximizedChanged: (cb: (maximized: boolean) => void) =>
+      subscribe('window:maximized-changed', cb),
+    syncPomodoroState: (state: unknown) => ipcRenderer.send('system:syncPomodoroState', state),
+    sendPomodoroCommand: (cmd: unknown) => ipcRenderer.send('system:sendPomodoroCommand', cmd),
+    onPomodoroStateSync: (cb: (state: unknown) => void) => subscribe('pomodoro:state-sync', cb),
+    onPomodoroCommand: (cb: (cmd: { action: string }) => void) => subscribe('pomodoro:command', cb),
+    onTrayAction: (cb: (action: string) => void) => subscribe('tray:action', cb),
+    updateWindowTheme: (isDark: boolean) => ipcRenderer.send('system:updateWindowTheme', isDark),
+  },
+  checkin: {
+    getSummary: () => ipcRenderer.invoke('checkin:getSummary'),
+    getRecords: (month?: string) => ipcRenderer.invoke('checkin:getRecords', month),
+    checkIn: (payload: unknown) => ipcRenderer.invoke('checkin:checkIn', payload),
+  },
+  pomodoro: {
+    recordSession: (payload: unknown) => ipcRenderer.invoke('pomodoro:recordSession', payload),
+    getStats: () => ipcRenderer.invoke('pomodoro:getStats'),
+    getSessions: (date?: string) => ipcRenderer.invoke('pomodoro:getSessions', date),
+    deleteSession: (id: number) => ipcRenderer.invoke('pomodoro:deleteSession', id),
+  },
+  todo: {
+    list: () => ipcRenderer.invoke('todo:list'),
+    create: (payload: unknown) => ipcRenderer.invoke('todo:create', payload),
+    update: (id: number, patch: unknown) => ipcRenderer.invoke('todo:update', id, patch),
+    remove: (id: number) => ipcRenderer.invoke('todo:remove', id),
+    addSubtask: (todoId: number, title: string) => ipcRenderer.invoke('todo:addSubtask', todoId, title),
+    toggleSubtask: (subtaskId: number, done: boolean) => ipcRenderer.invoke('todo:toggleSubtask', subtaskId, done),
+    deleteSubtask: (subtaskId: number) => ipcRenderer.invoke('todo:deleteSubtask', subtaskId),
+    updateSubtaskTitle: (subtaskId: number, title: string) =>
+      ipcRenderer.invoke('todo:updateSubtaskTitle', subtaskId, title),
+    getStats: (days?: number) => ipcRenderer.invoke('todo:getStats', days),
+  },
+  notes: {
+    list: () => ipcRenderer.invoke('notes:list'),
+    get: (relPath: string) => ipcRenderer.invoke('notes:get', relPath),
+    save: (payload: unknown) => ipcRenderer.invoke('notes:save', payload),
+    create: (payload: unknown) => ipcRenderer.invoke('notes:create', payload),
+    rename: (oldPath: string, newTitleOrPath: string) => ipcRenderer.invoke('notes:rename', oldPath, newTitleOrPath),
+    remove: (relPath: string) => ipcRenderer.invoke('notes:remove', relPath),
+    createFolder: (folderPath: string) => ipcRenderer.invoke('notes:createFolder', folderPath),
+    listFolders: () => ipcRenderer.invoke('notes:listFolders'),
+    getBacklinks: (notePath: string, title: string) => ipcRenderer.invoke('notes:getBacklinks', notePath, title),
+    saveAsset: (payload: unknown) => ipcRenderer.invoke('notes:saveAsset', payload),
+  },
+  diagrams: {
+    list: (kind?: string) => ipcRenderer.invoke('diagrams:list', kind),
+    getMindMap: (id: string) => ipcRenderer.invoke('diagrams:getMindMap', id),
+    saveMindMap: (doc: unknown) => ipcRenderer.invoke('diagrams:saveMindMap', doc),
+    getFlowchart: (id: string) => ipcRenderer.invoke('diagrams:getFlowchart', id),
+    saveFlowchart: (doc: unknown) => ipcRenderer.invoke('diagrams:saveFlowchart', doc),
+    remove: (kind: string, id: string) => ipcRenderer.invoke('diagrams:remove', kind, id),
+  },
+  search: {
+    query: (q: string) => ipcRenderer.invoke('search:query', q),
+  },
+  plugins: {
+    list: () => ipcRenderer.invoke('plugins:list'),
+    setEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke('plugins:setEnabled', id, enabled),
+    installFromFolder: () => ipcRenderer.invoke('plugins:installFromFolder'),
+    installFromZip: () => ipcRenderer.invoke('plugins:installFromZip'),
+    installFromBundle: (bundle: unknown) => ipcRenderer.invoke('plugins:installFromBundle', bundle),
+    installExample: (id: string) => ipcRenderer.invoke('plugins:installExample', id),
+    uninstall: (id: string) => ipcRenderer.invoke('plugins:uninstall', id),
+    openFolder: (id?: string) => ipcRenderer.invoke('plugins:openFolder', id),
+    kvGet: (pluginId: string, key: string) => ipcRenderer.invoke('plugins:kvGet', pluginId, key),
+    kvSet: (pluginId: string, key: string, value: unknown) =>
+      ipcRenderer.invoke('plugins:kvSet', pluginId, key, value),
+    kvDelete: (pluginId: string, key: string) => ipcRenderer.invoke('plugins:kvDelete', pluginId, key),
+    kvList: (pluginId: string) => ipcRenderer.invoke('plugins:kvList', pluginId),
+  },
+  wallpapers: {
+    list: () => ipcRenderer.invoke('wallpapers:list'),
+    importFile: () => ipcRenderer.invoke('wallpapers:importFile'),
+    importFromWallpaperEngine: () => ipcRenderer.invoke('wallpapers:importFromWallpaperEngine'),
+    remove: (filename: string) => ipcRenderer.invoke('wallpapers:remove', filename),
+    listSounds: () => ipcRenderer.invoke('wallpapers:listSounds'),
+    importSound: () => ipcRenderer.invoke('wallpapers:importSound'),
+    removeSound: (filename: string) => ipcRenderer.invoke('wallpapers:removeSound', filename),
+  },
+};
+
+contextBridge.exposeInMainWorld('workbenchAPI', api);
