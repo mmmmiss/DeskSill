@@ -1,70 +1,211 @@
+<div align="center">
+
+<img src="build/icon.png" alt="DeskSill Logo" width="96" height="96" />
+
 # DeskSill
 
-> **100% 本地离线、真正模块化可插拔、支持 AI Agent 60 秒生成新插件、自带 4K 沉浸自习室的个人桌面工作台。**
+### 免费开源的本地 4K 沉浸自习室 & 模块化桌面工作台
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-blue.svg)]()
-[![Version](https://img.shields.io/badge/Version-1.1.0-emerald.svg)]()
+**100% 本地离线 · 全功能可自由插拔 · AI 一句话 60 秒造插件 · Windows / macOS 下载即用**
 
----
+[![Release](https://img.shields.io/github/v/release/mmmmiss/DeskSill?label=最新版本&color=10b981&style=flat-square)](https://github.com/mmmmiss/DeskSill/releases/latest)
+[![Platform](https://img.shields.io/badge/支持平台-Windows%20%7C%20macOS%20(M芯片%20%2F%20Intel)-3b82f6?style=flat-square)](https://github.com/mmmmiss/DeskSill/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/mmmmiss/DeskSill/total?label=累计下载&color=8b5cf6&style=flat-square)](https://github.com/mmmmiss/DeskSill/releases)
+[![License](https://img.shields.io/badge/开源协议-MIT%20完全免费-6366f1?style=flat-square)](LICENSE)
+[![Offline](https://img.shields.io/badge/隐私安全-100%25%20本地离线-f59e0b?style=flat-square)](#-数据完全掌握在自己手里)
 
-## 为什么选择 DeskSill？
+**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸实拍](#️-4k-沉浸自习室实拍)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
 
-市面上的个人效率软件要么臃肿强绑定、要么把好功能锁进付费订阅、要么把数据关在云端黑盒。DeskSill 用 **三个核心差异化** 重新定义本地效率工具：
+<br />
 
-1. **所有功能皆可插拔（Modular & Pluggable）**
-   - 签到打卡、番茄钟、待办完成度、知识笔记、思维导图、流程图 **6 大内置模块全部可自由开关、调整侧边栏顺序**。
-   - 不用的功能一键隐藏，侧边栏、首页 KPI 卡片与 `Ctrl+K` 全局搜索自动精简；本地数据永久保留。
-2. **AI Agent 插件工坊（零编译扩展新功能）**
-   - 想要软件里没有的功能（英语生词听写本、考试倒数日、每日三问复盘、论文阅读进度）？
-   - 打开软件内置的 **插件中心 → AI Agent 插件工坊**，写一句话需求并勾选权限 → **一键复制专属提示词** 发给你的 AI（Claude / ChatGPT / Cursor / Antigravity / DeepSeek）→ 把 AI 输出的 JSON 或 HTML **直接粘贴回软件即可立刻使用**，无需安装 Node、无需重新打包 `.exe`！
-   - 随软件附带 2 个官方示例插件：**🃏 艾宾浩斯闪卡** & **💧 微习惯与喝水**（支持与待办模块跨插件联动）。
-3. **4K 沉浸专注自习室（Focus Sanctuary）**
-   - 开始专注时自动进入无边框全屏沉浸空间，内置 **6 款原创 4K 静谧书房壁纸**（雪山书房、京都樱庭、雨山暖灯、晨雾林屋、晴夏海窗、星夜阁楼，配实时氛围微粒）、**4 款真 4K 写实自然无缝动态壁纸**（蓝天碧海、樱花富士、晴空草坡、金秋静湖）与 **6 款真实自然环境循环录音**（海浪拍岸、窗外细雨、山涧清泉、林间微风、篝火噼啪、夏夜虫鸣）。
-   - 支持 **鼠标悬停卡片实时预览视频**、**一键从本机 Wallpaper Engine 创意工坊导入动态壁纸**、导入任意本地 `.mp4`/`.webm`/`.gif`/图片及自定义 `.mp3`/`.wav`/`.ogg` 音频（支持视频自带原声）。
-   - **滑动鼠标（含防误触保护）或按 `Esc` 立即平滑淡出消失**，专注计时在后台持续运行。
+<img src="docs/assets/showcase_immersive_snow.jpg" alt="DeskSill 4K 沉浸自习室" width="100%" />
 
-### AI Agent 一键生成插件实测效果
+*开启专注即进入无边框 4K 沉浸自习室：真实自然动态壁纸 + 环境白噪音，轻滑鼠标或按 `Esc` 立即平滑退出*
 
-![AI Agent 生成插件实测](docs/assets/ai-agent-plugin-demo.png)
+</div>
 
 ---
 
-## 核心功能一览
+## ⬇️ 立即下载（开箱即用）
 
-- **日常执行**：每日签到打卡 + 年度热力图、番茄钟专注（倒计时/正计时/置顶悬浮小窗/全屏沉浸屏）、待办清单（子任务自动算完成百分比 + 多维统计图表）。
-- **知识创作**：所见即所得 Markdown 笔记（TipTap v2 + KaTeX 公式 + 代码高亮 + `/` 快捷菜单 + `[[双向链接]]` + 本地图片粘贴）、思维导图画布（类 XMind 快捷键 + Markdown 互转 + PNG/SVG 导出）、流程图（`@xyflow/react` + 自动排版 + PNG/SVG 导出）。
-- **颜值与体验**：浅色 / 深色 / 跟随系统 + **6 套精选主题强调色**（自动同步至所有第三方/AI 插件），`Ctrl+K` 全局秒搜与快捷命令面板，系统托盘后台常驻。
-- **数据主权**：`sql.js` (WASM SQLite) 存结构化统计，笔记/导图/流程图/插件/壁纸全部以人类可读文件保存在本地工作区，支持一键导出 ZIP 全量备份。
+> **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
+
+| 你的电脑 | 推荐下载版本 | 安装包体积 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **Windows 10 / 11（推荐）** | **[⬇️ DeskSill-1.1.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.1.0/DeskSill-1.1.0-portable.exe)** | 182 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
+| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.1.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.1.0/DeskSill-1.1.0-Setup.exe)** | 278 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
+| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.1.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.1.0/DeskSill-1.1.0-mac-arm64.dmg)** | 204 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.1.0/DeskSill-1.1.0-mac-arm64.zip)） |
+| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.1.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.1.0/DeskSill-1.1.0-mac-x64.dmg)** | 209 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.1.0/DeskSill-1.1.0-mac-x64.zip)） |
+
+> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本与更新日志。
+>
+> 💡 **不知道自己的 Mac 是什么芯片？** 点击屏幕左上角 **🍎 苹果图标 → 关于本机**：写着 `Apple M1/M2/M3/M4` 下 **arm64**，写着 `Intel` 下 **x64**。
+
+<details>
+<summary><b>⚠️ Windows / macOS 首次打开提示安全拦截？点这里 10 秒解决</b></summary>
+
+因为本项目为个人完全免费开源软件，暂未购买昂贵的商业数字签名证书，系统首次打开时可能会例行弹出安全提示，**放心放行即可**：
+
+- **Windows 弹出蓝色提示「Windows 已保护你的电脑」**：
+  点击左上角小字 **「更多信息」** → 点击下方 **「仍要运行」** 即可正常启动（只需点一次）。
+- **macOS 提示「已损坏，无法打开」或「无法验证开发者」**：
+  先将 `DeskSill.app` 拖进「应用程序」文件夹，然后打开系统自带的 **「终端 (Terminal)」**，复制粘贴下面这一行命令并按回车：
+  ```bash
+  xattr -cr /Applications/DeskSill.app
+  ```
+  执行完后再次双击桌面/启动台里的 **DeskSill** 即可丝滑打开！
+
+</details>
 
 ---
 
-## 本地数据目录结构
+## ✨ 为什么选择 DeskSill？
+
+市面上的效率软件要么功能堆砌太臃肿、要么把好用的主题/导图锁进年费会员、要么把你的笔记关在云端。**DeskSill** 把真正好用的体验一次给足：
+
+### 1. 🪟 4K 沉浸专注自习室（审美在线，即刻进入心流）
+- **6 款精选 4K 静谧书房壁纸**：雪山书房、京都樱庭、雨山暖灯、晨雾林屋、晴夏海窗、星夜阁楼，搭配轻柔氛围动态微粒。
+- **4 款真 4K 自然实景动态壁纸**：樱花富士、蓝天碧海、晴空草坡、金秋静湖，固定机位自然微动，久看不晕。
+- **6 款真实自然环境白噪音**：海浪拍岸、窗外细雨、山涧清泉、林间微风、篝火噼啪、夏夜虫鸣，可独立调音量。
+- **无限自定义**：支持**一键从本机 Wallpaper Engine 创意工坊导入动态壁纸**，也可导入任意本地 `.mp4 / .webm / .gif / 图片` 与 `.mp3 / .wav` 音频。
+- **专注不打扰**：开始专注自动进入纯净全屏，隐藏任务栏与多余控件；**轻滑鼠标或按 `Esc` 立即平滑淡出**，计时后台不中断。
+
+### 2. 🤖 AI Agent 插件工坊（不会写代码也能加功能）
+觉得软件里还缺一个「考研倒数日」「英语单词听写本」「每日三问复盘」或「论文进度条」？
+- 打开内置 **插件中心 → AI Agent 插件工坊**，用大白话写下你想要的功能，勾选需要联动的数据权限。
+- **一键复制专属提示词**，发给你平时用的任意 AI（DeepSeek / 豆包 / Kimi / ChatGPT / Claude / Cursor / Antigravity）。
+- 把 AI 生成的代码 **直接粘贴回 DeskSill，点击安装，立刻就能用**！全程零编译、无需装环境、不重启软件。
+- 内置 2 款官方示范插件：**🃏 艾宾浩斯记忆闪卡** & **💧 微习惯与喝水打卡**。
+
+<div align="center">
+  <img src="docs/assets/ai-agent-plugin-demo.png" alt="AI Agent 一键生成插件实测" width="92%" />
+  <br />
+  <sub>实测：复制模板提示词发给 AI，生成 JSON 直接粘回工作台即可秒装上线</sub>
+</div>
+
+### 3. 🧩 真正全模块可插拔（你不需要的功能，一键消失）
+- 每日签到、番茄钟、待办清单、知识笔记、思维导图、流程图 **6 大内置核心模块全部支持独立开关与自由排序**。
+- 只想当极简自习室？关掉其他模块，界面瞬间干净；只用来写笔记+画导图？关掉签到和番茄钟，**你的本地数据永久保留不会丢失**。
+
+---
+
+## 🖼️ 4K 沉浸自习室实拍
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/showcase_live_fuji.jpg" alt="樱花富士 4K 动态壁纸" width="100%" />
+      <br /><sub>🌸 <b>樱花富士</b>（4K 自然动态）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/showcase_live_ocean.jpg" alt="蓝天碧海 4K 动态壁纸" width="100%" />
+      <br /><sub>🌊 <b>蓝天碧海</b>（4K 自然动态）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/showcase_live_meadow.jpg" alt="晴空草坡 4K 动态壁纸" width="100%" />
+      <br /><sub>🌿 <b>晴空草坡</b>（4K 自然动态）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/showcase_live_autumn.jpg" alt="金秋静湖 4K 动态壁纸" width="100%" />
+      <br /><sub>🍁 <b>金秋静湖</b>（4K 自然动态）</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📦 六大核心模块一览
+
+| 模块 | 核心能力 | 适合人群 |
+| :--- | :--- | :--- |
+| **📅 每日签到** | 一键打卡记录心情与学习心得、连续签到统计、365 天 GitHub 风格学习热力图 | 考研 / 考公 / 自律打卡 |
+| **🍅 番茄钟专注** | 倒计时 / 正计时、4K 沉浸全屏自习室、置顶悬浮迷你计时窗、白噪音混音、绑定待办自动计入专注时长 | 深度学习 / 写论文 / 居家办公 |
+| **✅ 待办与完成度** | 四象限优先级、子任务拆分自动算完成百分比、截止日期提醒、多维完成率统计图表 | 每日任务规划与复盘 |
+| **📝 知识笔记** | 所见即所得 Markdown 编辑器、`/` 快捷命令菜单、LaTeX 数学公式、代码高亮、`[[双向链接]]`、本地图片直接粘贴 | 课堂笔记 / 技术文档 / 知识库 |
+| **🧠 思维导图** | 类 XMind 快捷键（`Tab` 子节点 / `Enter` 同级节点）、自由缩放拖拽、**与 Markdown 一键互转**、高清 PNG/SVG 导出 | 梳理知识框架 / 读书笔记 |
+| **🔀 流程图** | 可视化拖拽节点连线、自动美化排版（Dagre）、分组框、高清 PNG/SVG 导出 | 算法逻辑 / 业务流程 / 毕设画图 |
+
+> 🎨 **高颜值细节**：支持浅色 / 深色 / 跟随系统 + **6 套精选主题色**（自动同步到你装的所有 AI 插件）；`Ctrl+K`（macOS `⌘K`）秒开全局搜索与命令面板；支持系统托盘后台常驻。
+
+---
+
+## 🔒 数据完全掌握在自己手里
+
+- **100% 本地运行，无需联网，零隐私上传**：所有笔记、思维导图、流程图、插件与壁纸都以清晰可读的本地文件保存，**即使以后换软件也能直接用 Obsidian / VS Code 打开你的 `.md` 文件**。
+- **一键整库备份**：设置页支持一键打包导出 `.zip` 全量备份，换电脑无缝迁移。
+
+<details>
+<summary><b>📂 查看本地数据目录结构</b></summary>
 
 ```text
-DeskSill/                       # 便携版位于 exe 同级 WorkbenchData/（旧版 PersonalWorkbench/ 自动兼容）
-├── .workbench/workbench.sqlite # 签到、待办、番茄钟、插件 KV 存储与检索索引
-├── notes/                      # 标准 Markdown 知识笔记（可随时用 VS Code/Obsidian 打开）
+DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchData/ 目录
+├── .workbench/workbench.sqlite # 签到、待办、番茄钟、插件存储与检索索引
+├── notes/                      # 标准 Markdown 笔记（随时可用 VS Code / Obsidian 打开）
 ├── mindmaps/                   # .mindmap.json 思维导图
 ├── flowcharts/                 # .flowchart.json 流程图
-├── assets/                     # 笔记粘贴的本地图片资源
-├── plugins/                    # 零编译本地扩展插件（每个插件一个独立子目录）
-├── wallpapers/                 # 自定义专注模式视频/动图/壁纸
-└── sounds/                     # 自定义环境白噪音/轻音乐音频
+├── assets/                     # 笔记中粘贴的本地图片
+├── plugins/                    # 零编译本地插件目录（每个插件独立文件夹）
+├── wallpapers/                 # 你自定义导入的视频 / 动图 / 壁纸
+└── sounds/                     # 你自定义导入的白噪音 / 轻音乐
 ```
+
+</details>
 
 ---
 
-## 快速开发与构建
+## ❓ 常见问题（安装必看）
+
+<details>
+<summary><b>1. 从 GitHub 下载安装包很慢怎么办？</b></summary>
+
+如果在国内网络环境直接点击下载速度较慢，可以：
+- 使用常用加速工具，或复制上方安装包链接粘贴到常用的 GitHub 文件加速站下载；
+- 也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择体积最小的 `DeskSill-1.1.0-portable.exe`（仅 182 MB，免安装直接运行）。
+
+</details>
+
+<details>
+<summary><b>2. 软件需要联网或付费吗？以后会收费吗？</b></summary>
+
+**完全免费、MIT 协议开源、100% 本地离线可用。** 所有功能、4K 壁纸、AI 插件工坊都不需要注册账号，也没有任何付费解锁项。
+
+</details>
+
+<details>
+<summary><b>3. 怎么导入自己的动态壁纸（比如 Wallpaper Engine 的视频）？</b></summary>
+
+进入 **番茄钟 → 切换专注场景 → 导入自定义壁纸**：
+- 如果你电脑装了 Steam 的 **Wallpaper Engine**，可以直接点「从 Wallpaper Engine 导入」，自动扫描创意工坊里的视频壁纸；
+- 也可以直接选择本地的 `.mp4` / `.webm` / `.gif` / `.jpg` / `.png` 文件。
+
+</details>
+
+<details>
+<summary><b>4. 有 Bug 或想要新功能去哪里反馈？</b></summary>
+
+欢迎直接在仓库提交 **[GitHub Issue](https://github.com/mmmmiss/DeskSill/issues)** 反馈问题或建议；如果你用 AI 做出了好玩的 DeskSill 插件，也欢迎发 Issue 或 PR 分享给大家！
+
+</details>
+
+---
+
+## 🛠️ 开发者指南（源码构建与二次开发）
+
+<details>
+<summary><b>点击展开本地开发、测试与打包命令（Electron 34 + React 19 + TypeScript + Vite）</b></summary>
 
 ```bash
-# 1. 安装依赖（纯 JS/WASM，无需 MSVC/Python 等原生编译环境）
+# 1. 克隆仓库并安装依赖（纯 JS/WASM，无需 MSVC/Python 原生编译环境）
+git clone https://github.com/mmmmiss/DeskSill.git
+cd DeskSill
 npm install
 
 # 2. 启动本地开发环境
 npm run dev
 
-# 3. 类型检查、测试与生产构建
+# 3. 类型检查、单元测试与生产构建
 npm run typecheck
 npm test
 npm run build
@@ -72,31 +213,31 @@ npm run build
 # 4. 打包 Windows 便携版 (.exe) 与安装版 (Setup.exe)
 npm run dist
 
-# 5. 打包 macOS 安装包 (.dmg + .zip，支持 Apple Silicon M 芯片与 Intel 芯片，需在 macOS 或 GitHub Actions 运行)
+# 5. 打包 macOS 安装包 (.dmg + .zip，支持 arm64 与 x64，需在 macOS 或 GitHub Actions 运行)
 npm run dist:mac
 ```
 
-> **macOS 首次打开提示**：开源免费版暂未购买 Apple 开发者年费签名证书。在 macOS 拖入「应用程序」后，若提示“无法验证开发者 / 已损坏”，在终端执行一次：
-> ```bash
-> xattr -cr /Applications/DeskSill.app
-> ```
-> 即可正常打开（或右键 App 选择「打开」）。
->
-> **自动跨平台发布**：仓库已内置 `.github/workflows/release.yml`，推送 `v*` 标签或在 GitHub Actions 手动触发即可云端自动构建 Windows + macOS（Apple Silicon & Intel）双端 `.exe` / `.dmg` 安装包。
-
-> 如在中国大陆网络环境下打包，可先设置镜像：
+> 如在中国大陆网络环境下本地打包，可先设置国内镜像：
 > ```powershell
 > $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 > $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
 > npm run dist
 > ```
+>
+> **自动跨平台发布**：仓库内置 `.github/workflows/release.yml`，推送 `v*` 标签即可通过 GitHub Actions 自动构建并发布 Windows + macOS 全套安装包。
+>
+> **插件开发文档**：请参阅 [PLUGIN-DEVELOPMENT.md](PLUGIN-DEVELOPMENT.md)。
+
+</details>
 
 ---
 
-## 扩展插件开发
+## 📄 开源协议与素材说明
 
-请参阅完整文档 [PLUGIN-DEVELOPMENT.md](PLUGIN-DEVELOPMENT.md)，或直接打开软件内的 **插件中心 → AI Agent 插件工坊**。
+- 本项目源码基于 **[MIT License](LICENSE)** 开源。
+- 内置实景动态壁纸与自然环境录音的来源与授权说明详见 **[ASSETS-LICENSE.md](ASSETS-LICENSE.md)**。
 
-## 开源协议与素材授权
-
-本项目基于 [MIT License](LICENSE) 开源，内置实景动态壁纸与自然环境录音来源及授权详见 [ASSETS-LICENSE.md](ASSETS-LICENSE.md)。欢迎 Star、Issue 与提交插件 PR！
+<div align="center">
+  <br />
+  <b>如果 DeskSill 帮到了你的学习与专注，欢迎在右上角点一颗 ⭐ Star 支持一下！</b>
+</div>
