@@ -20,7 +20,7 @@
 
 <img src="docs/assets/showcase_immersive_snow.jpg" alt="DeskSill 4K 沉浸自习室" width="100%" />
 
-*开启专注即进入无边框 4K 沉浸自习室：真实自然动态壁纸 + 环境白噪音，轻滑鼠标或按 `Esc` 立即平滑退出*
+*开启专注即进入无边框 4K 沉浸自习室：4K 自然动态壁纸 + 精选纯音乐与白噪音混音 + Windows 勿扰模式，轻滑鼠标或按 `Esc` 立即平滑退出*
 
 </div>
 
@@ -34,8 +34,8 @@
 | :--- | :--- | :---: | :--- |
 | **Windows 10 / 11（推荐）** | **[⬇️ DeskSill-1.2.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-portable.exe)** | 208 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
 | **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.2.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-Setup.exe)** | 304 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
-| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.2.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-arm64.dmg)** | 约 231 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-arm64.zip)） |
-| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.2.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-x64.dmg)** | 约 236 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-x64.zip)） |
+| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.2.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-arm64.dmg)** | 230 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-arm64.zip)） |
+| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.2.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-x64.dmg)** | 235 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-x64.zip)） |
 
 > 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本与更新日志。
 >
@@ -124,13 +124,13 @@
 | 模块 | 核心能力 | 适合人群 |
 | :--- | :--- | :--- |
 | **📅 每日签到** | 一键打卡记录心情与学习心得、连续签到统计、365 天 GitHub 风格学习热力图 | 考研 / 考公 / 自律打卡 |
-| **🍅 番茄钟专注** | 倒计时 / 正计时、4K 沉浸全屏自习室、置顶悬浮迷你计时窗、白噪音混音、绑定待办自动计入专注时长 | 深度学习 / 写论文 / 居家办公 |
+| **🍅 番茄钟专注** | 倒计时 / 正计时、4K 沉浸全屏自习室、置顶悬浮迷你计时窗、7 首精选纯音乐、双轨自然白噪音混音、Windows 进程级勿扰模式、液态玻璃 UI、绑定待办自动计入专注时长 | 深度学习 / 写论文 / 居家办公 |
 | **✅ 待办与完成度** | 四象限优先级、子任务拆分自动算完成百分比、截止日期提醒、多维完成率统计图表 | 每日任务规划与复盘 |
 | **📝 知识笔记** | 所见即所得 Markdown 编辑器、`/` 快捷命令菜单、LaTeX 数学公式、代码高亮、`[[双向链接]]`、本地图片直接粘贴 | 课堂笔记 / 技术文档 / 知识库 |
 | **🧠 思维导图** | 类 XMind 快捷键（`Tab` 子节点 / `Enter` 同级节点）、自由缩放拖拽、**与 Markdown 一键互转**、高清 PNG/SVG 导出 | 梳理知识框架 / 读书笔记 |
 | **🔀 流程图** | 可视化拖拽节点连线、自动美化排版（Dagre）、分组框、高清 PNG/SVG 导出 | 算法逻辑 / 业务流程 / 毕设画图 |
 
-> 🎨 **高颜值细节**：支持浅色 / 深色 / 跟随系统 + **6 套精选主题色**（自动同步到你装的所有 AI 插件）；`Ctrl+K`（macOS `⌘K`）秒开全局搜索与命令面板；支持系统托盘后台常驻。
+> 🎨 **高颜值细节**：支持浅色 / 深色 / 跟随系统 + **6 套精选主题色**（默认「海屿晴蓝」，自动同步到你装的所有 AI 插件且暗夜模式切换插件零白闪）；`Ctrl+K`（macOS `⌘K`）秒开全局搜索与命令面板；支持系统托盘后台常驻。
 
 ---
 
@@ -186,7 +186,15 @@ DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchDa
 </details>
 
 <details>
-<summary><b>4. 有 Bug 或想要新功能去哪里反馈？</b></summary>
+<summary><b>4. 专注勿扰模式会静音 DeskSill 自己的音乐吗？支持 macOS 吗？</b></summary>
+
+- **Windows**：通过系统原生 Core Audio / WASAPI 按进程静音微信、QQ、飞书、浏览器与系统提示音，**绝不静音 DeskSill 自身的音乐与白噪音**；关闭勿扰或退出软件时会自动 100% 恢复原音量（支持崩溃恢复）。
+- **macOS**：暂不支持按进程自动静音，可配合系统自带的「专注模式」使用。
+
+</details>
+
+<details>
+<summary><b>5. 有 Bug 或想要新功能去哪里反馈？</b></summary>
 
 欢迎直接在仓库提交 **[GitHub Issue](https://github.com/mmmmiss/DeskSill/issues)** 反馈问题或建议；如果你用 AI 做出了好玩的 DeskSill 插件，也欢迎发 Issue 或 PR 分享给大家！
 
@@ -238,7 +246,7 @@ npm run dist:mac
 ## 📄 开源协议与素材说明
 
 - 本项目源码基于 **[MIT License](LICENSE)** 开源。
-- 内置实景动态壁纸与自然环境录音的来源与授权说明详见 **[ASSETS-LICENSE.md](ASSETS-LICENSE.md)**。
+- 内置实景动态壁纸、精选纯音乐与自然环境录音的来源与授权说明详见 **[ASSETS-LICENSE.md](ASSETS-LICENSE.md)**。
 
 <div align="center">
   <br />
