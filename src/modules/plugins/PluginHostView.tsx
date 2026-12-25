@@ -13,19 +13,43 @@ interface PluginHostViewProps {
 export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
   const plugins = useAppStore((s) => s.plugins);
   const effectiveTheme = useAppStore((s) => s.effectiveTheme);
-  const accentColor = useAppStore((s) => s.config?.accentColor || 'indigo');
+  const accentColor = useAppStore((s) => s.config?.accentColor || 'sky');
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const pushToast = useAppStore((s) => s.pushToast);
   const bumpTodos = useDataStore((s) => s.bumpTodos);
   const bumpNotes = useDataStore((s) => s.bumpNotes);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const themeRef = useRef(effectiveTheme);
+  const accentRef = useRef(accentColor);
+  themeRef.current = effectiveTheme;
+  accentRef.current = accentColor;
+
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [iframeReady, setIframeReady] = useState(false);
 
   const plugin: InstalledPlugin | undefined = useMemo(
     () => plugins.find((p) => p.manifest.id === pluginId),
     [plugins, pluginId]
   );
+
+  const pluginEntryUrl = plugin?.entryUrl || '';
+  const iframeSrc = useMemo(() => {
+    if (!pluginEntryUrl) return '';
+    const sep = pluginEntryUrl.includes('?') ? '&' : '?';
+    return `${pluginEntryUrl}${sep}_t=${encodeURIComponent(themeRef.current)}&_a=${encodeURIComponent(accentRef.current)}&_r=${reloadNonce}`;
+  }, [pluginEntryUrl, pluginId, reloadNonce]);
+
+  // Reset opacity guard when switching plugins or reloading
+  useEffect(() => {
+    setIframeReady(false);
+    const guard = window.setTimeout(() => setIframeReady(true), 300);
+    return () => window.clearTimeout(guard);
+  }, [pluginId, reloadNonce]);
+
+  const markReady = useCallback(() => {
+    requestAnimationFrame(() => setIframeReady(true));
+  }, []);
 
   const sendTheme = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -64,6 +88,7 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
 
       if (msg.type === 'ready') {
         sendTheme();
+        markReady();
         return;
       }
       if (msg.type !== 'request' || !msg.id) return;
@@ -177,7 +202,7 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [plugin, pluginId, sendTheme, pushToast, bumpTodos, bumpNotes, setActiveModule]);
+  }, [plugin, pluginId, sendTheme, markReady, pushToast, bumpTodos, bumpNotes, setActiveModule]);
 
   if (!plugin) {
     return (
@@ -212,8 +237,6 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
       </div>
     );
   }
-
-  const iframeSrc = `${plugin.entryUrl}?_r=${reloadNonce}`;
 
   return (
     <div className="h-full flex flex-col bg-app overflow-hidden">
@@ -261,13 +284,19 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
 
       {/* Isolated Sandbox Iframe */}
       <iframe
-        key={reloadNonce}
+        key={`${pluginId}:${reloadNonce}`}
         ref={iframeRef}
         title={plugin.manifest.name}
         src={iframeSrc}
         sandbox="allow-scripts allow-forms allow-modals allow-downloads"
-        onLoad={sendTheme}
-        className="flex-1 w-full h-full border-0 bg-app"
+        style={{ colorScheme: effectiveTheme }}
+        onLoad={() => {
+          sendTheme();
+          markReady();
+        }}
+        className={`flex-1 w-full h-full border-0 bg-app transition-opacity duration-100 ${
+          iframeReady ? 'opacity-100' : 'opacity-0'
+        }`}
       />
     </div>
   );

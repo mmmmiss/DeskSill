@@ -94,7 +94,7 @@ export const StudyBackdrop: React.FC = () => {
     activeCustomWallpaper &&
       activeCustomWallpaper.kind === 'video' &&
       useCustomVideoAudio &&
-      (ambientSound === 'auto' || ambientSound === 'none' || !ambientSound)
+      (!ambientPreviewPlaying || ambientSound === 'auto' || ambientSound === 'none' || !ambientSound)
   );
 
   const effectiveSoundUrl = useMemo(
@@ -213,11 +213,13 @@ export const StudyBackdrop: React.FC = () => {
     activeCustomWallpaper,
   ]);
 
-  // Shared ambient audio playback: seamlessly keeps playing between study preview & immersive fullscreen
-  const shouldPlayAmbient = !shouldPlayVideoAudio && (isImmersive || ambientPreviewPlaying);
+  // Shared ambient audio playback: only plays when explicitly toggled ON in Music Drawer,
+  // and keeps playing seamlessly across study preview & immersive fullscreen
+  const hasConfig = Boolean(config);
+  const shouldPlayAmbient = !shouldPlayVideoAudio && ambientPreviewPlaying;
 
   useEffect(() => {
-    if (!config || !audioRef.current) return;
+    if (!hasConfig || !audioRef.current) return;
     const player = audioRef.current;
     if (!shouldPlayAmbient) {
       player.stop(220);
@@ -228,7 +230,7 @@ export const StudyBackdrop: React.FC = () => {
       return;
     }
     player.play(effectiveSoundUrl, volumeRef.current);
-  }, [config, shouldPlayAmbient, effectiveSoundUrl]);
+  }, [hasConfig, shouldPlayAmbient, effectiveSoundUrl]);
 
   // Independent smooth volume control without restarting track
   useEffect(() => {

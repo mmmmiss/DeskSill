@@ -8,9 +8,11 @@ const execFileAsync = promisify(execFile);
 const ROOT = process.cwd();
 const WALLPAPERS_DIR = path.join(ROOT, 'resources', 'media', 'wallpapers');
 const SOUNDS_DIR = path.join(ROOT, 'resources', 'media', 'sounds');
+const MUSIC_DIR = path.join(ROOT, 'resources', 'media', 'music');
 
 fs.mkdirSync(WALLPAPERS_DIR, { recursive: true });
 fs.mkdirSync(SOUNDS_DIR, { recursive: true });
+fs.mkdirSync(MUSIC_DIR, { recursive: true });
 
 // A 组：6 款 4K（3840×2160）原创静谧书房窗景壁纸随仓库离线提交，不依赖外部图床拉取。
 const BUNDLED_STATIC_IDS = [
@@ -37,6 +39,17 @@ const SOUNDS = [
   { id: 'forest', mp3: 'https://assets.mixkit.co/active_storage/sfx/1237/1237-preview.mp3' },
   { id: 'campfire', mp3: 'https://assets.mixkit.co/active_storage/sfx/1330/1330-preview.mp3' },
   { id: 'night', mp3: 'https://assets.mixkit.co/active_storage/sfx/1789/1789-preview.mp3' },
+];
+
+// 7 首内置专注纯音乐（Mixkit Stock Music Free License）
+const MUSIC_TRACKS = [
+  { id: 'serene-view', mp3: 'https://assets.mixkit.co/music/443/443.mp3' },
+  { id: 'possible-dreams', mp3: 'https://assets.mixkit.co/music/599/599.mp3' },
+  { id: 'forest-mist', mp3: 'https://assets.mixkit.co/music/148/148.mp3' },
+  { id: 'valley-sunset', mp3: 'https://assets.mixkit.co/music/127/127.mp3' },
+  { id: 'beautiful-dream', mp3: 'https://assets.mixkit.co/music/493/493.mp3' },
+  { id: 'moonlight-lounge', mp3: 'https://assets.mixkit.co/music/40/40.mp3' },
+  { id: 'chillax', mp3: 'https://assets.mixkit.co/music/655/655.mp3' },
 ];
 
 async function downloadWithCurl(url, destPath) {
@@ -92,6 +105,9 @@ async function main() {
   const tasks = [];
   for (const s of SOUNDS) {
     tasks.push({ label: `sounds/${s.id}.mp3`, url: s.mp3, dest: path.join(SOUNDS_DIR, `${s.id}.mp3`) });
+  }
+  for (const m of MUSIC_TRACKS) {
+    tasks.push({ label: `music/${m.id}.mp3`, url: m.mp3, dest: path.join(MUSIC_DIR, `${m.id}.mp3`) });
   }
 
   let totalBytes = 0;

@@ -13,6 +13,11 @@ export interface RealAmbientPlayerOptions {
   onError?: (message: string, url: string | null) => void;
 }
 
+interface FadingOutEntry {
+  audio: HTMLAudioElement;
+  timer: ReturnType<typeof setInterval> | null;
+}
+
 /**
  * 真实自然环境录音循环播放器（基于 HTMLAudioElement + 定时器平滑淡入淡出）。
  */
@@ -21,6 +26,7 @@ export class RealAmbientPlayer {
   private currentUrl: string | null = null;
   private targetVolume = 0.55;
   private fadeTimer: ReturnType<typeof setInterval> | null = null;
+  private fadingOut = new Set<FadingOutEntry>();
   private playToken = 0;
   private isStarting = false;
   private lastError: string | null = null;
@@ -40,6 +46,19 @@ export class RealAmbientPlayer {
       globalThis.clearInterval(this.fadeTimer);
       this.fadeTimer = null;
     }
+  }
+
+  private killAllFadingOut(): void {
+    for (const entry of Array.from(this.fadingOut)) {
+      if (entry.timer !== null) {
+        globalThis.clearInterval(entry.timer);
+        entry.timer = null;
+      }
+      entry.audio.volume = 0;
+      entry.audio.pause();
+      entry.audio.src = '';
+    }
+    this.fadingOut.clear();
   }
 
   private detachErrorHandler(audio: HTMLAudioElement): void {
@@ -100,7 +119,11 @@ export class RealAmbientPlayer {
       audio
         .play()
         .then(() => {
-          if (this.audio !== audio || this.playToken !== token) return;
+          if (this.audio !== audio || this.playToken !== token) {
+            audio.pause();
+            audio.src = '';
+            return;
+          }
           this.isStarting = false;
           this.fadeTo(audio, this.targetVolume, 450);
         })
@@ -144,7 +167,11 @@ export class RealAmbientPlayer {
     audio
       .play()
       .then(() => {
-        if (this.audio !== audio || this.playToken !== token) return;
+        if (this.audio !== audio || this.playToken !== token) {
+          audio.pause();
+          audio.src = '';
+          return;
+        }
         this.isStarting = false;
         this.fadeTo(audio, this.targetVolume, 450);
       })
@@ -172,31 +199,59 @@ export class RealAmbientPlayer {
     this.isStarting = false;
     const audio = this.audio;
     if (!audio) {
-      this.cancelFade();
+      // Do NOT cancel already-running fade-out cleanup timers; only force-stop when fadeMs <= 0
+      if (fadeMs <= 0) {
+        this.killAllFadingOut();
+      }
       this.currentUrl = null;
       this.lastError = null;
       return;
     }
+    this.cancelFade();
     this.detachErrorHandler(audio);
     this.currentUrl = null;
     this.audio = null;
     this.lastError = null;
-    this.fadeTo(audio, 0, fadeMs, () => {
+
+    const fromVol = audio.volume;
+    if (fadeMs <= 0 || fromVol < 0.005) {
+      audio.volume = 0;
       audio.pause();
       audio.src = '';
-    });
+      return;
+    }
+
+    const entry: FadingOutEntry = { audio, timer: null };
+    this.fadingOut.add(entry);
+    const start = Date.now();
+    entry.timer = globalThis.setInterval(() => {
+      const p = Math.min(1, (Date.now() - start) / fadeMs);
+      audio.volume = Math.max(0, Math.min(1, fromVol * (1 - p)));
+      if (p >= 1) {
+        if (entry.timer !== null) {
+          globalThis.clearInterval(entry.timer);
+          entry.timer = null;
+        }
+        this.fadingOut.delete(entry);
+        audio.volume = 0;
+        audio.pause();
+        audio.src = '';
+      }
+    }, 25);
   }
 
   public stopImmediate(): void {
     this.playToken++;
     this.isStarting = false;
     this.cancelFade();
+    this.killAllFadingOut();
     const audio = this.audio;
     this.audio = null;
     this.currentUrl = null;
     this.lastError = null;
     if (audio) {
       this.detachErrorHandler(audio);
+      audio.volume = 0;
       audio.pause();
       audio.src = '';
     }

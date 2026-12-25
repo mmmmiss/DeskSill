@@ -27,6 +27,8 @@ export type WallpaperScope = 'study_only';
 
 export type FocusHudPosition = 'bottom-left' | 'top-left' | 'bottom-center';
 
+export type FocusMusicPlayMode = 'list' | 'single' | 'shuffle';
+
 export interface FocusScreenSettings {
   autoEnterOnFocus: boolean;
   sceneId: string;
@@ -40,6 +42,10 @@ export interface FocusScreenSettings {
   useCustomVideoAudio: boolean;
   mouseExitSensitivity: 'low' | 'medium' | 'high';
   overlayDim: number;
+  dndAutoOnFocus?: boolean;
+  musicTrackId?: string;
+  musicVolume?: number;
+  musicPlayMode?: FocusMusicPlayMode;
   focusUiVersion?: number;
 }
 
@@ -103,7 +109,7 @@ export function getDefaultConfig(): AppConfig {
     workspacePath: getDefaultWorkspacePath(),
     theme: 'light',
     closeToTray: true,
-    accentColor: 'indigo',
+    accentColor: 'sky',
     enabledModules: [...DEFAULT_ENABLED_MODULES],
     disabledPlugins: [],
     pomodoro: {
@@ -124,11 +130,15 @@ export function getDefaultConfig(): AppConfig {
       showCountdown: true,
       showTopic: true,
       hudPosition: 'bottom-left',
-      ambientSound: 'auto',
+      ambientSound: 'none',
       ambientVolume: 0.45,
       useCustomVideoAudio: true,
       mouseExitSensitivity: 'medium',
       overlayDim: 0.05,
+      dndAutoOnFocus: false,
+      musicTrackId: 'serene-view',
+      musicVolume: 0.72,
+      musicPlayMode: 'list',
       focusUiVersion: FOCUS_UI_VERSION,
     },
   };
@@ -205,6 +215,24 @@ export function migrateFocusScreenSettings(
             ? rawFocus.mouseExitSensitivity
             : defaults.mouseExitSensitivity,
         overlayDim: 0.05,
+        dndAutoOnFocus:
+          typeof rawFocus?.dndAutoOnFocus === 'boolean'
+            ? rawFocus.dndAutoOnFocus
+            : defaults.dndAutoOnFocus,
+        musicTrackId:
+          typeof rawFocus?.musicTrackId === 'string' && rawFocus.musicTrackId
+            ? rawFocus.musicTrackId
+            : defaults.musicTrackId,
+        musicVolume:
+          typeof rawFocus?.musicVolume === 'number' && Number.isFinite(rawFocus.musicVolume)
+            ? Math.max(0, Math.min(1, rawFocus.musicVolume))
+            : defaults.musicVolume,
+        musicPlayMode:
+          rawFocus?.musicPlayMode === 'single' ||
+          rawFocus?.musicPlayMode === 'shuffle' ||
+          rawFocus?.musicPlayMode === 'list'
+            ? rawFocus.musicPlayMode
+            : defaults.musicPlayMode,
         focusUiVersion: FOCUS_UI_VERSION,
       },
     };
@@ -303,9 +331,27 @@ export function loadConfig(): AppConfig {
 
 export function saveConfig(config: AppConfig): void {
   const cfgPath = getConfigFilePath();
-  const tmpPath = `${cfgPath}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(config, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, cfgPath);
+  const payload = JSON.stringify(config, null, 2);
+  const tmpPath = `${cfgPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, payload, 'utf-8');
+    try {
+      fs.renameSync(tmpPath, cfgPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
+        fs.writeFileSync(cfgPath, payload, 'utf-8');
+      } else {
+        throw err;
+      }
+    }
+  } finally {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore temp cleanup failure
+    }
+  }
 }
 
 export function updateConfig(patch: Partial<AppConfig>): AppConfig {

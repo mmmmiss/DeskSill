@@ -1,3 +1,110 @@
+import type { AccentPreset } from '../config';
+
+export const PLUGIN_ACCENT_TOKENS: Record<
+  AccentPreset,
+  { light: [string, string, string]; dark: [string, string, string] }
+> = {
+  sky: {
+    light: ['#0284c7', '#0369a1', '#f0f9ff'],
+    dark: ['#0ea5e9', '#38bdf8', 'rgba(14, 165, 233, 0.16)'],
+  },
+  indigo: {
+    light: ['#4f46e5', '#4338ca', '#eef2ff'],
+    dark: ['#6366f1', '#818cf8', 'rgba(99, 102, 241, 0.16)'],
+  },
+  emerald: {
+    light: ['#059669', '#047857', '#ecfdf5'],
+    dark: ['#10b981', '#34d399', 'rgba(16, 185, 129, 0.16)'],
+  },
+  amber: {
+    light: ['#d97706', '#b45309', '#fffbeb'],
+    dark: ['#f59e0b', '#fbbf24', 'rgba(245, 158, 11, 0.16)'],
+  },
+  rose: {
+    light: ['#e11d48', '#be123c', '#fff1f2'],
+    dark: ['#f43f5e', '#fb7185', 'rgba(244, 63, 94, 0.16)'],
+  },
+  violet: {
+    light: ['#7c3aed', '#6d28d9', '#f5f3ff'],
+    dark: ['#8b5cf6', '#a78bfa', 'rgba(139, 92, 246, 0.16)'],
+  },
+};
+
+export function isPluginAccentPreset(value: unknown): value is AccentPreset {
+  return typeof value === 'string' && value in PLUGIN_ACCENT_TOKENS;
+}
+
+export function buildPluginThemeInitMarkup(isDark: boolean, accent: AccentPreset): string {
+  const palette = PLUGIN_ACCENT_TOKENS[accent] || PLUGIN_ACCENT_TOKENS.sky;
+  const [accentHex, accentHover, accentSoft] = isDark ? palette.dark : palette.light;
+  const vars = isDark
+    ? {
+        '--bg-app': '#0f1117',
+        '--bg-sidebar': '#141720',
+        '--bg-card': '#181b25',
+        '--bg-elevated': '#202431',
+        '--bg-hover': '#252a3a',
+        '--border-subtle': '#262b3b',
+        '--border-strong': '#373f54',
+        '--text-primary': '#eef0f6',
+        '--text-secondary': '#b0b7c7',
+        '--text-muted': '#6f778a',
+        '--accent': accentHex,
+        '--accent-hover': accentHover,
+        '--accent-soft': accentSoft,
+        '--success': '#34d399',
+        '--warning': '#fbbf24',
+        '--danger': '#f87171',
+      }
+    : {
+        '--bg-app': '#f7f8fa',
+        '--bg-sidebar': '#ffffff',
+        '--bg-card': '#ffffff',
+        '--bg-elevated': '#f2f4f7',
+        '--bg-hover': '#eef1f6',
+        '--border-subtle': '#e6e8ee',
+        '--border-strong': '#d0d5dd',
+        '--text-primary': '#171a23',
+        '--text-secondary': '#4b5563',
+        '--text-muted': '#8a94a6',
+        '--accent': accentHex,
+        '--accent-hover': accentHover,
+        '--accent-soft': accentSoft,
+        '--success': '#10b981',
+        '--warning': '#f59e0b',
+        '--danger': '#ef4444',
+      };
+  const decls = Object.entries(vars)
+    .map(([k, v]) => `${k}:${v};`)
+    .join('');
+  const bg = vars['--bg-app'];
+  const scheme = isDark ? 'dark' : 'light';
+  const darkScript = isDark
+    ? `<script>document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';</script>`
+    : `<script>document.documentElement.style.colorScheme='light';</script>`;
+  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}html,body{background-color:${bg};color:${vars['--text-primary']};}</style>${darkScript}`;
+}
+
+export function injectPluginHtmlHead(
+  html: string,
+  isDark: boolean,
+  accent: AccentPreset
+): string {
+  const parts: string[] = [];
+  if (!html.includes('__desksill-init-theme')) {
+    parts.push(buildPluginThemeInitMarkup(isDark, accent));
+  }
+  if (!html.includes('workbench-plugin://__sdk/sdk.js')) {
+    parts.push('<script src="workbench-plugin://__sdk/sdk.js"></script>');
+  }
+  if (parts.length === 0) return html;
+  const injectBlock = parts.join('\n');
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (m) => `${m}\n${injectBlock}`);
+  }
+  return `${injectBlock}\n${html}`;
+}
+
 /**
  * 注入到沙箱插件 iframe 中的轻量级 SDK 运行时（纯 JS，零外部依赖）。
  * 通过 workbench-plugin://__sdk/sdk.js 加载，与宿主 PluginHostView 使用 postMessage 通信。
@@ -8,7 +115,7 @@ export function getPluginSdkScript(): string {
 
   var pending = new Map();
   var themeListeners = [];
-  var currentTheme = { mode: 'light', accent: 'indigo', vars: {} };
+  var currentTheme = { mode: 'light', accent: 'sky', vars: {} };
   var reqCounter = 1;
 
   function applyThemeVars(theme) {
@@ -17,8 +124,10 @@ export function getPluginSdkScript(): string {
     var root = document.documentElement;
     if (theme.mode === 'dark') {
       root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
       root.classList.remove('dark');
+      root.style.colorScheme = 'light';
     }
     if (theme.vars && typeof theme.vars === 'object') {
       var keys = Object.keys(theme.vars);

@@ -172,6 +172,37 @@ export function registerWallpapersIpc(ctx: SystemIpcContext): void {
     return sound ? { sound } : { error: '导入音频失败' };
   });
 
+  ipcMain.handle('wallpapers:importSounds', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '导入本地专注音乐 / 环境白噪音（可多选）',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '音频文件', extensions: ['mp3', 'wav', 'ogg', 'flac', 'm4a'] },
+      ],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+
+    const dir = getSoundsDir(ctx.getWorkspacePath());
+    const sounds: CustomAudioItem[] = [];
+    for (const srcPath of res.filePaths) {
+      const ext = path.extname(srcPath).toLowerCase();
+      if (!AUDIO_EXTS.has(ext)) continue;
+      const baseName = sanitizeFileName(path.basename(srcPath, ext));
+      let targetName = `${baseName}${ext}`;
+      if (fs.existsSync(path.join(dir, targetName))) {
+        targetName = `${baseName}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}${ext}`;
+      }
+      const dest = resolveSafeSubPath(dir, targetName);
+      fs.copyFileSync(srcPath, dest);
+      const item = buildAudioItem(dir, targetName);
+      if (item) sounds.push(item);
+    }
+    if (sounds.length === 0) {
+      return { error: '仅支持 mp3 / wav / ogg / flac / m4a 格式' };
+    }
+    return { sounds };
+  });
+
   ipcMain.handle('wallpapers:removeSound', (_e, filename: string) => {
     const dir = getSoundsDir(ctx.getWorkspacePath());
     const target = resolveSafeSubPath(dir, filename);

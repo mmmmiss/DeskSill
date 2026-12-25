@@ -72,6 +72,13 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     }
   };
 
+  const releaseAutoDnd = () => {
+    const appState = useAppStore.getState();
+    if (appState.dndAutoActivated && appState.dndStatus.enabled) {
+      appState.setDndEnabled(false, { auto: true, silent: true }).catch(() => {});
+    }
+  };
+
   const handleComplete = async () => {
     clearTick();
     const s = get();
@@ -80,6 +87,7 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     const duration = s.mode === 'stopwatch' ? s.elapsedSeconds : s.totalSeconds;
 
     set({ status: 'idle', sessionStartedAt: null });
+    releaseAutoDnd();
 
     if (duration >= 10) {
       try {
@@ -174,6 +182,9 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     setMode: (mode) => {
       clearTick();
       const s = get();
+      if (mode !== 'focus' && mode !== 'stopwatch') {
+        releaseAutoDnd();
+      }
       const total = modeSeconds(mode, s.settings);
       set({
         mode,
@@ -210,9 +221,14 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
       pushLive();
 
       if (wasIdle && (cur.mode === 'focus' || cur.mode === 'stopwatch')) {
-        const autoEnter = useAppStore.getState().config?.focusScreen?.autoEnterOnFocus;
+        const appState = useAppStore.getState();
+        const autoEnter = appState.config?.focusScreen?.autoEnterOnFocus;
         if (autoEnter) {
-          useAppStore.getState().openFocusScreen().catch(() => {});
+          appState.openFocusScreen().catch(() => {});
+        }
+        const autoDnd = appState.config?.focusScreen?.dndAutoOnFocus;
+        if (autoDnd && !appState.dndStatus.enabled) {
+          appState.setDndEnabled(true, { auto: true }).catch(() => {});
         }
       }
 
@@ -254,6 +270,7 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
 
     reset: () => {
       clearTick();
+      releaseAutoDnd();
       const s = get();
       const total = modeSeconds(s.mode, s.settings);
       set({
@@ -299,6 +316,7 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
 
     skip: () => {
       clearTick();
+      releaseAutoDnd();
       const s = get();
       const nextMode: PomodoroMode = s.mode === 'focus' ? 'short_break' : 'focus';
       const total = modeSeconds(nextMode, s.settings);

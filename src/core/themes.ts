@@ -22,6 +22,25 @@ export interface AccentPalette {
 
 export const ACCENT_PRESETS: AccentPalette[] = [
   {
+    id: 'sky',
+    label: '海屿晴蓝',
+    swatch: '#0284c7',
+    light: {
+      accent: '#0284c7',
+      accentRgb: '2 132 199',
+      accentHover: '#0369a1',
+      accentSoft: '#f0f9ff',
+      heatmap: ['#bae6fd', '#38bdf8', '#0284c7', '#075985'],
+    },
+    dark: {
+      accent: '#0ea5e9',
+      accentRgb: '14 165 233',
+      accentHover: '#38bdf8',
+      accentSoft: 'rgba(14, 165, 233, 0.16)',
+      heatmap: ['#0c4a6e', '#0369a1', '#0ea5e9', '#7dd3fc'],
+    },
+  },
+  {
     id: 'indigo',
     label: '星河靛蓝',
     swatch: '#4f46e5',
@@ -57,25 +76,6 @@ export const ACCENT_PRESETS: AccentPalette[] = [
       accentHover: '#34d399',
       accentSoft: 'rgba(16, 185, 129, 0.16)',
       heatmap: ['#064e3b', '#047857', '#10b981', '#6ee7b7'],
-    },
-  },
-  {
-    id: 'sky',
-    label: '海屿晴蓝',
-    swatch: '#0284c7',
-    light: {
-      accent: '#0284c7',
-      accentRgb: '2 132 199',
-      accentHover: '#0369a1',
-      accentSoft: '#f0f9ff',
-      heatmap: ['#bae6fd', '#38bdf8', '#0284c7', '#075985'],
-    },
-    dark: {
-      accent: '#0ea5e9',
-      accentRgb: '14 165 233',
-      accentHover: '#38bdf8',
-      accentSoft: 'rgba(14, 165, 233, 0.16)',
-      heatmap: ['#0c4a6e', '#0369a1', '#0ea5e9', '#7dd3fc'],
     },
   },
   {

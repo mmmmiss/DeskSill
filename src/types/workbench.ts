@@ -32,6 +32,16 @@ export type WallpaperScope = 'study_only';
 
 export type FocusHudPosition = 'bottom-left' | 'top-left' | 'bottom-center';
 
+export type FocusMusicPlayMode = 'list' | 'single' | 'shuffle';
+
+export interface DndStatus {
+  enabled: boolean;
+  supported: boolean;
+  platform: string;
+  mutedApps: string[];
+  error?: string | null;
+}
+
 export interface FocusScreenSettings {
   autoEnterOnFocus: boolean;
   sceneId: string;
@@ -45,6 +55,10 @@ export interface FocusScreenSettings {
   useCustomVideoAudio: boolean;
   mouseExitSensitivity: 'low' | 'medium' | 'high';
   overlayDim: number;
+  dndAutoOnFocus?: boolean;
+  musicTrackId?: string;
+  musicVolume?: number;
+  musicPlayMode?: FocusMusicPlayMode;
   focusUiVersion?: number;
 }
 
@@ -403,6 +417,9 @@ export interface WorkbenchAPI {
     openFocusScreen: () => Promise<boolean>;
     closeFocusScreen: () => Promise<void>;
     isFocusScreenOpen: () => Promise<boolean>;
+    getDndStatus: () => Promise<DndStatus>;
+    setDndEnabled: (enabled: boolean) => Promise<DndStatus>;
+    onDndChanged: (cb: (status: DndStatus) => void) => () => void;
     onFocusConfigSync: (cb: (cfg: FocusScreenSettings) => void) => () => void;
     onFocusScreenClosed: (cb: () => void) => () => void;
     onImmersiveChanged: (cb: (immersive: boolean) => void) => () => void;
@@ -532,6 +549,7 @@ export interface WorkbenchAPI {
     remove: (filename: string) => Promise<void>;
     listSounds: () => Promise<CustomAudioItem[]>;
     importSound: () => Promise<{ canceled?: boolean; sound?: CustomAudioItem; error?: string }>;
+    importSounds: () => Promise<{ canceled?: boolean; sounds?: CustomAudioItem[]; error?: string }>;
     removeSound: (filename: string) => Promise<void>;
   };
 }

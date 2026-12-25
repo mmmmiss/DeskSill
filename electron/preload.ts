@@ -22,6 +22,9 @@ const api = {
     openFocusScreen: () => ipcRenderer.invoke('system:openFocusScreen'),
     closeFocusScreen: () => ipcRenderer.invoke('system:closeFocusScreen'),
     isFocusScreenOpen: () => ipcRenderer.invoke('system:isFocusScreenOpen'),
+    getDndStatus: () => ipcRenderer.invoke('system:getDndStatus'),
+    setDndEnabled: (enabled: boolean) => ipcRenderer.invoke('system:setDndEnabled', enabled),
+    onDndChanged: (cb: (status: unknown) => void) => subscribe('system:dnd-changed', cb),
     onFocusConfigSync: (cb: (cfg: unknown) => void) => subscribe('focus:config-sync', cb),
     onFocusScreenClosed: (cb: () => void) => subscribe('focus:closed', () => cb()),
     onImmersiveChanged: (cb: (immersive: boolean) => void) =>
@@ -107,6 +110,7 @@ const api = {
     remove: (filename: string) => ipcRenderer.invoke('wallpapers:remove', filename),
     listSounds: () => ipcRenderer.invoke('wallpapers:listSounds'),
     importSound: () => ipcRenderer.invoke('wallpapers:importSound'),
+    importSounds: () => ipcRenderer.invoke('wallpapers:importSounds'),
     removeSound: (filename: string) => ipcRenderer.invoke('wallpapers:removeSound', filename),
   },
 };

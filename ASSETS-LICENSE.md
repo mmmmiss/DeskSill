@@ -39,6 +39,20 @@ DeskSill 内置的 6 款 4K 静谧书房壁纸为本项目原创 AI 生成并经
 | `campfire` | 篝火噼啪 | `1330` | Campfire crackles |
 | `night` | 夏夜虫鸣 | `1789` | Summer night crickets loop |
 
+## 内置专注纯音乐 (`resources/media/music/`)
+
+全部来自 [Mixkit](https://mixkit.co/free-stock-music/) 免费商用音乐库，遵循 [Mixkit Stock Music Free License](https://mixkit.co/license/#musicFree)：
+
+| 曲目 ID | 中文名称 | 原曲与作者 | 流派标签 | Mixkit ID |
+| :--- | :--- | :--- | :--- | :--- |
+| `serene-view` | 宁静远景 · 清透低拍 | Serene View · Arulo | Lo-Fi & Chillout | `443` |
+| `possible-dreams` | 微光之梦 · 轻柔古典 | Possible Dreams · Eugenio Mininni | 静谧纯钢琴 | `599` |
+| `forest-mist` | 林雾低语 · 森林空灵 | Forest Mist Whispers · Alejandro Magaña | 空灵自然冥想 | `148` |
+| `valley-sunset` | 山谷落日 · 暮色铺底 | Valley Sunset · Alejandro Magaña | 空灵氛围乐 | `127` |
+| `beautiful-dream` | 暖梦轻爵 · 钢琴三重奏 | Beautiful Dream · Diego Nava | 深夜咖啡馆爵士 | `493` |
+| `moonlight-lounge` | 月下漫想 · 深夜小调 | Lounging By Moonlight · Ahjay Stelino | 深夜小调爵士 | `40` |
+| `chillax` | 松弛时刻 · 新世纪疗愈 | Chillax · Francisco Alvear | 新世纪疗愈 | `655` |
+
 如需重新校验或拉取缺失资源，请在项目根目录运行：
 
 ```bash

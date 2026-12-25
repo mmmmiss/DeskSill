@@ -7,11 +7,13 @@ import type {
   BuiltinToggleableModuleId,
   CustomAudioItem,
   CustomWallpaper,
+  DndStatus,
   InstalledPlugin,
   ModuleId,
   PendingNavigation,
   ThemeMode,
 } from '../types/workbench';
+import { useFocusMusicStore } from './useFocusMusicStore';
 
 interface ToastMessage {
   id: string;
@@ -33,6 +35,8 @@ interface AppState {
   windowMaximized: boolean;
   scenePickerOpen: boolean;
   ambientPreviewPlaying: boolean;
+  dndStatus: DndStatus;
+  dndAutoActivated: boolean;
   customWallpapers: CustomWallpaper[];
   customSounds: CustomAudioItem[];
   plugins: InstalledPlugin[];
@@ -52,6 +56,10 @@ interface AppState {
   closeFocusScreen: () => Promise<void>;
   setScenePickerOpen: (open: boolean) => void;
   setAmbientPreviewPlaying: (playing: boolean) => void;
+  setDndEnabled: (
+    enabled: boolean,
+    options?: { auto?: boolean; silent?: boolean }
+  ) => Promise<DndStatus>;
   refreshMediaAssets: () => Promise<void>;
   refreshPlugins: () => Promise<void>;
   toggleBuiltinModule: (id: BuiltinToggleableModuleId, enabled: boolean) => Promise<void>;
@@ -61,6 +69,8 @@ interface AppState {
   dismissToast: (id: string) => void;
 }
 
+let ipcUnsubs: Array<() => void> = [];
+
 function resolveEffectiveTheme(mode: ThemeMode): 'light' | 'dark' {
   if (mode === 'system') {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -68,7 +78,7 @@ function resolveEffectiveTheme(mode: ThemeMode): 'light' | 'dark' {
   return mode;
 }
 
-function applyThemeToDom(effective: 'light' | 'dark', accent: AccentPreset = 'indigo'): void {
+function applyThemeToDom(effective: 'light' | 'dark', accent: AccentPreset = 'sky'): void {
   const root = document.documentElement;
   if (effective === 'dark') {
     root.classList.add('dark');
@@ -93,6 +103,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   windowMaximized: false,
   scenePickerOpen: false,
   ambientPreviewPlaying: false,
+  dndStatus: {
+    enabled: false,
+    supported: true,
+    platform: 'win32',
+    mutedApps: [],
+  },
+  dndAutoActivated: false,
   customWallpapers: [],
   customSounds: [],
   plugins: [],
@@ -102,39 +119,78 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const cfg = await window.workbenchAPI.system.getConfig();
       const effective = resolveEffectiveTheme(cfg.theme);
-      applyThemeToDom(effective, cfg.accentColor || 'indigo');
-      const [floatOpen, focusOpen, plugins, isMax, wps, snds] = await Promise.all([
+      applyThemeToDom(effective, cfg.accentColor || 'sky');
+      const [floatOpen, focusOpen, plugins, isMax, wps, snds, dnd] = await Promise.all([
         window.workbenchAPI.system.isFloatingTimerOpen(),
         window.workbenchAPI.system.isFocusScreenOpen(),
         window.workbenchAPI.plugins.list(),
         window.workbenchAPI.system.windowIsMaximized?.() ?? Promise.resolve(false),
         window.workbenchAPI.wallpapers.list().catch(() => []),
         window.workbenchAPI.wallpapers.listSounds().catch(() => []),
+        window.workbenchAPI.system.getDndStatus?.().catch(() => ({
+          enabled: false,
+          supported: true,
+          platform: 'win32',
+          mutedApps: [],
+        })) ??
+          Promise.resolve({
+            enabled: false,
+            supported: true,
+            platform: 'win32',
+            mutedApps: [],
+          }),
       ]);
-      window.workbenchAPI.system.onFocusScreenClosed(() => {
-        set({ focusScreenOpen: false, isImmersive: false });
-      });
-      window.workbenchAPI.system.onImmersiveChanged?.((immersive) => {
-        if (immersive) {
-          set({
-            isImmersive: true,
-            focusScreenOpen: true,
-            activeModule: 'pomodoro',
-            scenePickerOpen: false,
-          });
-        } else {
-          set({ isImmersive: false, focusScreenOpen: false });
+      for (const unsub of ipcUnsubs) {
+        try {
+          unsub();
+        } catch {
+          // ignore cleanup failure
         }
-      });
-      window.workbenchAPI.system.onFocusConfigSync?.((focusScreen) => {
-        const cur = get().config;
-        if (cur) {
-          set({ config: { ...cur, focusScreen: { ...cur.focusScreen, ...focusScreen } } });
-        }
-      });
-      window.workbenchAPI.system.onWindowMaximizedChanged?.((maximized) => {
-        set({ windowMaximized: maximized });
-      });
+      }
+      ipcUnsubs = [];
+      const register = (fn: (() => void) | undefined) => {
+        if (typeof fn === 'function') ipcUnsubs.push(fn);
+      };
+      register(
+        window.workbenchAPI.system.onDndChanged?.((nextDnd) => {
+          set((s) => ({
+            dndStatus: nextDnd,
+            dndAutoActivated: nextDnd.enabled ? s.dndAutoActivated : false,
+          }));
+        })
+      );
+      register(
+        window.workbenchAPI.system.onFocusScreenClosed(() => {
+          set({ focusScreenOpen: false, isImmersive: false });
+        })
+      );
+      register(
+        window.workbenchAPI.system.onImmersiveChanged?.((immersive) => {
+          if (immersive) {
+            set({
+              isImmersive: true,
+              focusScreenOpen: true,
+              activeModule: 'pomodoro',
+              scenePickerOpen: false,
+            });
+          } else {
+            set({ isImmersive: false, focusScreenOpen: false });
+          }
+        })
+      );
+      register(
+        window.workbenchAPI.system.onFocusConfigSync?.((focusScreen) => {
+          const cur = get().config;
+          if (cur) {
+            set({ config: { ...cur, focusScreen: { ...cur.focusScreen, ...focusScreen } } });
+          }
+        })
+      );
+      register(
+        window.workbenchAPI.system.onWindowMaximizedChanged?.((maximized) => {
+          set({ windowMaximized: maximized });
+        })
+      );
       set({
         config: cfg,
         effectiveTheme: effective,
@@ -142,11 +198,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         focusScreenOpen: focusOpen,
         isImmersive: focusOpen,
         windowMaximized: Boolean(isMax),
+        dndStatus: dnd,
         customWallpapers: wps || [],
         customSounds: snds || [],
         plugins,
         initialized: true,
       });
+      useFocusMusicStore.getState().hydrateFromConfig(cfg.focusScreen);
     } catch (err) {
       console.error('Failed to init app store:', err);
       set({ initialized: true });
@@ -161,7 +219,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setTheme: async (theme) => {
     const effective = resolveEffectiveTheme(theme);
-    const accent = get().config?.accentColor || 'indigo';
+    const accent = get().config?.accentColor || 'sky';
     applyThemeToDom(effective, accent);
     set({ effectiveTheme: effective });
     if (get().config) {
@@ -183,7 +241,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateConfig: async (patch) => {
     const next = await window.workbenchAPI.system.updateConfig(patch);
     const effective = resolveEffectiveTheme(next.theme);
-    applyThemeToDom(effective, next.accentColor || 'indigo');
+    applyThemeToDom(effective, next.accentColor || 'sky');
     set({ config: next, effectiveTheme: effective });
     if (patch.workspacePath) {
       const [plugins, wps, snds] = await Promise.all([
@@ -191,7 +249,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         window.workbenchAPI.wallpapers.list().catch(() => []),
         window.workbenchAPI.wallpapers.listSounds().catch(() => []),
       ]);
-      set({ plugins, customWallpapers: wps || [], customSounds: snds || [] });
+      const nextSounds = snds || [];
+      set({ plugins, customWallpapers: wps || [], customSounds: nextSounds });
+      const musicState = useFocusMusicStore.getState();
+      if (
+        musicState.currentTrackId.startsWith('custom:') &&
+        !nextSounds.some((s) => s.id === musicState.currentTrackId)
+      ) {
+        musicState.handleLocalTrackRemoved(musicState.currentTrackId);
+      }
     }
   },
 
@@ -228,6 +294,39 @@ export const useAppStore = create<AppState>((set, get) => ({
   setScenePickerOpen: (open) => set({ scenePickerOpen: open }),
 
   setAmbientPreviewPlaying: (playing) => set({ ambientPreviewPlaying: playing }),
+
+  setDndEnabled: async (enabled, options = {}) => {
+    const api = window.workbenchAPI?.system;
+    if (!api?.setDndEnabled) {
+      return get().dndStatus;
+    }
+    const status = await api.setDndEnabled(enabled);
+    set((s) => ({
+      dndStatus: status,
+      dndAutoActivated: status.enabled ? Boolean(options.auto ?? s.dndAutoActivated) : false,
+    }));
+    if (!options.silent) {
+      if (!status.supported) {
+        get().pushToast(
+          status.error || '当前系统暂不支持按进程自动静音，请配合系统「专注模式」使用',
+          'info'
+        );
+      } else if (status.error) {
+        get().pushToast(`勿扰模式操作提示：${status.error}`, 'error');
+      } else if (status.enabled) {
+        const summary =
+          status.mutedApps.length > 0
+            ? `已静音 ${status.mutedApps.slice(0, 4).join('、')}${
+                status.mutedApps.length > 4 ? ` 等 ${status.mutedApps.length} 个应用` : ''
+              }`
+            : '已拦截外部应用新提示音';
+        get().pushToast(`已开启勿扰模式（${summary}）`, 'success');
+      } else {
+        get().pushToast('已关闭勿扰模式，其他应用声音已恢复', 'info');
+      }
+    }
+    return status;
+  },
 
   refreshMediaAssets: async () => {
     try {

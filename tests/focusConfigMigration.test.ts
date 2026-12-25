@@ -35,6 +35,10 @@ describe('focusScreen v2 config migration', () => {
     fs.rmSync(mockAppDataDir, { recursive: true, force: true });
   });
 
+  it('defaults accentColor to sky (海屿晴蓝)', () => {
+    expect(getDefaultConfig().accentColor).toBe('sky');
+  });
+
   it('migrates v1 builtin scene config to v2 defaults while preserving audio & exit prefs', () => {
     const defaults = getDefaultConfig().focusScreen;
     const { focusScreen, migrated } = migrateFocusScreenSettings(
@@ -60,6 +64,11 @@ describe('focusScreen v2 config migration', () => {
     expect(focusScreen.overlayDim).toBe(0.05);
     expect(focusScreen.wallpaperScope).toBe('study_only');
     expect(focusScreen.hudPosition).toBe('bottom-left');
+    // Populated music & DND defaults on v1 -> v2 migration
+    expect(focusScreen.dndAutoOnFocus).toBe(false);
+    expect(focusScreen.musicTrackId).toBe('serene-view');
+    expect(focusScreen.musicVolume).toBe(0.72);
+    expect(focusScreen.musicPlayMode).toBe('list');
     // Preserved user preferences
     expect(focusScreen.autoEnterOnFocus).toBe(false);
     expect(focusScreen.showTopic).toBe(false);

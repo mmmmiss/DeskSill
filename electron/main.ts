@@ -2,11 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, Menu, nativeImage, net, protocol, screen, Tray } from 'electron';
 import { pathToFileURL } from 'node:url';
-import { loadConfig, type FocusScreenSettings } from './config';
+import { loadConfig, type AccentPreset, type FocusScreenSettings } from './config';
 import { closeDatabase, initDatabase } from './db/database';
 import { registerAllIpc } from './ipc';
 import { seedExamplePluginsIfNeeded } from './plugins/builtinExamples';
-import { getPluginSdkScript } from './plugins/sdkRuntime';
+import {
+  getPluginSdkScript,
+  injectPluginHtmlHead,
+  isPluginAccentPreset,
+} from './plugins/sdkRuntime';
+import { DndManager } from './services/dndManager';
 import { initializeWorkspaceData, resolveSafeSubPath } from './workspace';
 
 // Allow autoplay of ambient audio and live wallpaper videos without requiring a user gesture
@@ -50,6 +55,9 @@ let mainWindow: BrowserWindow | null = null;
 let floatingWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let currentWindowIsDark = false;
+let dndQuitCleaned = false;
+let dndManager: DndManager | null = null;
 let isAppReady = false;
 let pendingFocusOnReady = false;
 let isImmersive = false;
@@ -750,7 +758,12 @@ function setupMediaProtocol(): void {
   protocol.handle('workbench-media', (req) => {
     try {
       const url = new URL(req.url);
-      const category = url.hostname === 'sounds' ? 'sounds' : 'wallpapers';
+      const category =
+        url.hostname === 'sounds'
+          ? 'sounds'
+          : url.hostname === 'music'
+            ? 'music'
+            : 'wallpapers';
       const filePart = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
       const baseDir = path.join(getBuiltinMediaRoot(), category);
       const fullPath = resolveSafeSubPath(baseDir, filePart);
@@ -794,14 +807,14 @@ function setupPluginProtocol(): void {
 
       if (fullPath.toLowerCase().endsWith('.html')) {
         let html = fs.readFileSync(fullPath, 'utf-8');
-        const sdkTag = '<script src="workbench-plugin://__sdk/sdk.js"></script>';
-        if (!html.includes('workbench-plugin://__sdk/sdk.js')) {
-          if (/<head[^>]*>/i.test(html)) {
-            html = html.replace(/<head[^>]*>/i, (m) => `${m}\n${sdkTag}`);
-          } else {
-            html = `${sdkTag}\n${html}`;
-          }
-        }
+        const themeParam = url.searchParams.get('_t');
+        const isDark =
+          themeParam === 'dark' ? true : themeParam === 'light' ? false : currentWindowIsDark;
+        const accentParam = url.searchParams.get('_a');
+        const validAccent: AccentPreset = isPluginAccentPreset(accentParam)
+          ? accentParam
+          : loadConfig().accentColor || 'sky';
+        html = injectPluginHtmlHead(html, isDark, validAccent);
         return new Response(html, {
           status: 200,
           headers: {
@@ -833,6 +846,7 @@ if (!gotLock) {
     setupMacApplicationMenu();
     const config = loadConfig();
     currentWorkspacePath = config.workspacePath;
+    currentWindowIsDark = config.theme === 'dark';
 
     await initDatabase(currentWorkspacePath);
     initializeWorkspaceData(currentWorkspacePath);
@@ -840,6 +854,27 @@ if (!gotLock) {
     setupAssetProtocol();
     setupMediaProtocol();
     setupPluginProtocol();
+
+    dndManager = new DndManager({
+      recoveryFilePath: path.join(app.getPath('userData'), 'dnd-recovery.json'),
+      getExcludePids: () => {
+        const pids = [process.pid];
+        try {
+          for (const metric of app.getAppMetrics()) {
+            if (metric.pid) pids.push(metric.pid);
+          }
+        } catch {
+          // ignore
+        }
+        return pids;
+      },
+      onStatusChanged: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('system:dnd-changed', status);
+        }
+      },
+    });
+    dndManager.recoverStaleSessions().catch(() => {});
 
     registerAllIpc({
       getWorkspacePath: () => currentWorkspacePath,
@@ -853,6 +888,26 @@ if (!gotLock) {
       closeFocusScreen,
       isFocusScreenOpen: () =>
         Boolean(isImmersive && mainWindow && !mainWindow.isDestroyed()),
+      getDndStatus: () =>
+        dndManager
+          ? dndManager.getStatus()
+          : {
+              enabled: false,
+              supported: process.platform === 'win32',
+              platform: process.platform,
+              mutedApps: [],
+            },
+      setDndEnabled: async (enabled: boolean) => {
+        if (!dndManager) {
+          return {
+            enabled: false,
+            supported: process.platform === 'win32',
+            platform: process.platform,
+            mutedApps: [],
+          };
+        }
+        return dndManager.setEnabled(enabled);
+      },
       notifyFocusConfigChanged: (cfg: FocusScreenSettings) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('focus:config-sync', cfg);
@@ -871,6 +926,7 @@ if (!gotLock) {
         }
       },
       updateWindowTheme: (isDark) => {
+        currentWindowIsDark = Boolean(isDark);
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.setBackgroundColor(isDark ? '#0F1117' : '#F7F8FA');
         }
@@ -912,8 +968,20 @@ if (!gotLock) {
     focusMainWindow();
   });
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     isQuitting = true;
+    if (dndManager && dndManager.isActive() && !dndQuitCleaned) {
+      event.preventDefault();
+      dndQuitCleaned = true;
+      const cleanup = dndManager.dispose().catch(() => {});
+      const guard = new Promise<void>((resolve) => setTimeout(resolve, 1500));
+      Promise.race([cleanup, guard]).finally(() => {
+        closeDatabase();
+        app.quit();
+      });
+      return;
+    }
+    dndManager?.dispose().catch(() => {});
     closeDatabase();
   });
 

@@ -154,7 +154,7 @@ export const SettingsView: React.FC = () => {
             <div className="text-xs font-medium text-txt-secondary mb-2.5">强调色配色方案（自动同步所有插件）</div>
             <div className="flex flex-wrap gap-2.5">
               {ACCENT_PRESETS.map((preset) => {
-                const active = (config.accentColor || 'indigo') === preset.id;
+                const active = (config.accentColor || 'sky') === preset.id;
                 return (
                   <button
                     key={preset.id}
@@ -337,7 +337,7 @@ export const SettingsView: React.FC = () => {
         </section>
 
         <div className="text-center text-xs text-txt-muted pb-4">
-          DeskSill v{appInfo?.version || '1.1.0'} · 100% 离线本地存储 · 模块化开源可插拔架构
+          DeskSill v{appInfo?.version || '1.2.0'} · 100% 离线本地存储 · 模块化开源可插拔架构
         </div>
       </div>
     </div>

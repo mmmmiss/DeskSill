@@ -150,13 +150,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     );
 
   const sidebarClasses = isStudyMode
-    ? `fixed top-0 left-0 bottom-0 z-30 ${sidebarWidth} bg-black/[0.28] backdrop-blur-xl border-r border-white/10 text-white flex flex-col transition-all duration-[350ms] ease-out ${
+    ? `fixed top-0 left-0 bottom-0 z-30 ${sidebarWidth} bg-[linear-gradient(180deg,rgba(16,22,36,0.46)_0%,rgba(10,15,28,0.56)_100%)] backdrop-blur-2xl backdrop-saturate-[1.7] border-r border-white/[0.14] shadow-[inset_-1px_0_0_rgba(255,255,255,0.06)] text-white flex flex-col transition-all duration-[350ms] ease-out ${
         isImmersive ? 'opacity-0 pointer-events-none -translate-x-4' : 'opacity-100 translate-x-0'
       }`
     : `relative z-10 ${sidebarWidth} shrink-0 bg-sidebar border-r border-border flex flex-col transition-all duration-200`;
 
   const headerClasses = isStudyMode
-    ? `fixed top-0 right-0 ${headerLeftOffset} z-30 h-11 bg-black/[0.22] backdrop-blur-xl border-b border-white/10 px-4 flex items-center justify-between gap-3 app-drag text-white transition-all duration-[350ms] ease-out ${
+    ? `fixed top-0 right-0 ${headerLeftOffset} z-30 h-11 bg-[linear-gradient(180deg,rgba(16,22,36,0.34)_0%,rgba(10,15,28,0.22)_100%)] backdrop-blur-2xl backdrop-saturate-[1.7] border-b border-white/[0.12] px-4 flex items-center justify-between gap-3 app-drag text-white transition-all duration-[350ms] ease-out ${
         isImmersive ? 'opacity-0 pointer-events-none -translate-y-3' : 'opacity-100 translate-y-0'
       }`
     : 'h-11 shrink-0 bg-sidebar border-b border-border px-4 flex items-center justify-between gap-3 app-drag';

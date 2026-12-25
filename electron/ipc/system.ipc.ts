@@ -1,4 +1,5 @@
 import { app, dialog, ipcMain, Notification, shell } from 'electron';
+import type { DndStatus } from '../../src/types/workbench';
 import { isPortableMode, loadConfig, updateConfig, type AppConfig, type FocusScreenSettings } from '../config';
 import { initDatabase } from '../db/database';
 import { seedExamplePluginsIfNeeded } from '../plugins/builtinExamples';
@@ -12,6 +13,8 @@ export interface SystemIpcContext {
   openFocusScreen: () => boolean;
   closeFocusScreen: () => void;
   isFocusScreenOpen: () => boolean;
+  getDndStatus: () => DndStatus;
+  setDndEnabled: (enabled: boolean) => Promise<DndStatus>;
   notifyFocusConfigChanged: (cfg: FocusScreenSettings) => void;
   syncPomodoroState: (state: unknown) => void;
   sendPomodoroCommand: (cmd: { action: string }) => void;
@@ -118,6 +121,14 @@ export function registerSystemIpc(ctx: SystemIpcContext): void {
 
   ipcMain.handle('system:isFocusScreenOpen', () => {
     return ctx.isFocusScreenOpen();
+  });
+
+  ipcMain.handle('system:getDndStatus', () => {
+    return ctx.getDndStatus();
+  });
+
+  ipcMain.handle('system:setDndEnabled', async (_e, enabled: boolean) => {
+    return ctx.setDndEnabled(Boolean(enabled));
   });
 
   ipcMain.handle('window:minimize', () => {

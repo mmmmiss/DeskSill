@@ -89,20 +89,11 @@ export const CheckinView: React.FC = () => {
 
   const today = todayStr();
   const isFutureSelected = selectedDate > today;
-  const canGoNextMonth =
-    viewYear < now.getFullYear() || (viewYear === now.getFullYear() && viewMonth < now.getMonth());
-
-  useEffect(() => {
-    if (selectedDate > today) {
-      setSelectedDate(today);
-    }
-  }, [selectedDate, today]);
 
   const handleCheckIn = async () => {
     const currentToday = todayStr();
     if (selectedDate > currentToday) {
-      pushToast('未到的日期暂不可提前签到', 'error');
-      setSelectedDate(currentToday);
+      pushToast('未来日期不可签到', 'info');
       return;
     }
     setSubmitting(true);
@@ -174,16 +165,29 @@ export const CheckinView: React.FC = () => {
               <div>
                 <h2 className="text-base font-semibold text-txt flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-primary" />
-                  {isToday ? '今日签到' : `补记 / 编辑：${selectedDate}`}
+                  {isToday
+                    ? '今日签到'
+                    : isFutureSelected
+                      ? `未来日期：${selectedDate}`
+                      : `补记 / 编辑：${selectedDate}`}
                 </h2>
                 <p className="text-xs text-txt-muted mt-0.5">
-                  {selectedExists ? '该日期已完成打卡，可随时更新心情与心得' : '记录今天的状态和一句学习心得'}
+                  {isFutureSelected
+                    ? '该日期尚未到来，到达当天即可签到打卡'
+                    : selectedExists
+                      ? '该日期已完成打卡，可随时更新心情与心得'
+                      : '记录今天的状态和一句学习心得'}
                 </p>
               </div>
               {!isToday && (
                 <button
                   type="button"
-                  onClick={() => setSelectedDate(todayStr())}
+                  onClick={() => {
+                    const current = new Date();
+                    setViewYear(current.getFullYear());
+                    setViewMonth(current.getMonth());
+                    setSelectedDate(todayStr());
+                  }}
                   className="wb-btn-outline text-xs py-1.5"
                 >
                   回到今天
@@ -200,11 +204,14 @@ export const CheckinView: React.FC = () => {
                     <button
                       key={m.id}
                       type="button"
+                      disabled={isFutureSelected}
                       onClick={() => setMood(m.id)}
                       className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-xl border text-xs transition ${
-                        active
-                          ? 'bg-primary-soft border-primary text-primary font-semibold'
-                          : 'bg-elevated/60 border-transparent hover:border-border-strong text-txt-secondary'
+                        isFutureSelected
+                          ? 'bg-elevated/40 border-transparent text-txt-muted/60 opacity-60 cursor-not-allowed'
+                          : active
+                            ? 'bg-primary-soft border-primary text-primary font-semibold'
+                            : 'bg-elevated/60 border-transparent hover:border-border-strong text-txt-secondary'
                       }`}
                     >
                       <span className="text-xl">{m.emoji}</span>
@@ -219,10 +226,17 @@ export const CheckinView: React.FC = () => {
               <div className="text-xs font-medium text-txt-secondary mb-2">一句话学习心得 / 今日目标</div>
               <textarea
                 rows={4}
+                disabled={isFutureSelected}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="例如：今天搞懂了递归与动态规划的区别，并完成了 3 个番茄钟专注…"
-                className="wb-input resize-none"
+                placeholder={
+                  isFutureSelected
+                    ? '未到该日期，暂不可填写签到心得…'
+                    : '例如：今天搞懂了递归与动态规划的区别，并完成了 3 个番茄钟专注…'
+                }
+                className={`wb-input resize-none ${
+                  isFutureSelected ? 'opacity-60 cursor-not-allowed bg-elevated/40' : ''
+                }`}
               />
             </div>
 
@@ -230,10 +244,20 @@ export const CheckinView: React.FC = () => {
               type="button"
               disabled={submitting || isFutureSelected}
               onClick={handleCheckIn}
-              className="wb-btn-primary w-full py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              className={
+                isFutureSelected
+                  ? 'wb-btn w-full py-2.5 text-sm bg-elevated text-txt-muted border border-border cursor-not-allowed opacity-100'
+                  : 'wb-btn-primary w-full py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed'
+              }
             >
               <CalendarCheck className="w-4 h-4" />
-              {selectedExists ? '更新签到记录' : isToday ? '立即签到打卡' : '补记该日签到'}
+              {isFutureSelected
+                ? '未来日期不可签到'
+                : selectedExists
+                  ? '更新签到记录'
+                  : isToday
+                    ? '立即签到打卡'
+                    : '补记该日签到'}
             </button>
           </div>
 
@@ -258,20 +282,14 @@ export const CheckinView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={!canGoNextMonth}
                   onClick={() => {
-                    if (!canGoNextMonth) return;
                     if (viewMonth === 11) {
                       setViewYear((y) => y + 1);
                       setViewMonth(0);
                     } else setViewMonth((m) => m + 1);
                   }}
-                  title={canGoNextMonth ? '下个月' : '不能查看未来月份'}
-                  className={`p-1.5 rounded-lg transition ${
-                    canGoNextMonth
-                      ? 'hover:bg-hover text-txt-secondary'
-                      : 'text-txt-muted/35 cursor-not-allowed'
-                  }`}
+                  title="下个月"
+                  className="p-1.5 rounded-lg hover:bg-hover text-txt-secondary transition"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -289,22 +307,20 @@ export const CheckinView: React.FC = () => {
                 if (!cell) return <div key={`e-${idx}`} />;
                 const isFuture = cell.date > today;
                 const rec = isFuture ? undefined : recordMap.get(cell.date);
-                const selected = !isFuture && cell.date === selectedDate;
+                const selected = cell.date === selectedDate;
                 const isTodayCell = cell.date === today;
                 return (
                   <button
                     key={cell.date}
                     type="button"
-                    disabled={isFuture}
-                    title={isFuture ? '未来日期暂不可签到' : undefined}
-                    onClick={() => {
-                      if (!isFuture) setSelectedDate(cell.date);
-                    }}
+                    onClick={() => setSelectedDate(cell.date)}
                     className={`relative h-9 rounded-xl text-xs font-medium flex flex-col items-center justify-center transition ${
-                      isFuture
-                        ? 'text-txt-muted/35 cursor-not-allowed'
-                        : selected
-                          ? 'bg-primary text-white shadow-sm'
+                      selected
+                        ? isFuture
+                          ? 'bg-primary/75 text-white shadow-sm'
+                          : 'bg-primary text-white shadow-sm'
+                        : isFuture
+                          ? 'text-txt-muted/65 hover:bg-hover'
                           : rec
                             ? 'bg-primary-soft text-primary'
                             : 'hover:bg-hover text-txt-secondary'

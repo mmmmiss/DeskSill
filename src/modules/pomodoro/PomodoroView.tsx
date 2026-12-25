@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  BellOff,
   CheckCircle2,
+  ChevronDown,
   Image as ImageIcon,
   Maximize2,
+  Music2,
   Pause,
   PictureInPicture2,
   Play,
@@ -11,13 +14,12 @@ import {
   SkipForward,
   SlidersHorizontal,
   Trash2,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
+import { useFocusMusicStore } from '../../store/useFocusMusicStore';
 import { usePomodoroStore } from '../../store/usePomodoroStore';
 import type {
   FocusHudPosition,
@@ -26,7 +28,16 @@ import type {
   PomodoroStats,
   TodoItem,
 } from '../../types/workbench';
-import { getFocusSceneById, resolveEffectiveSoundUrl } from '../../windows/focusScenes';
+import {
+  BUILTIN_FOCUS_MUSIC,
+  findFocusMusicTrack,
+  shortTrackTitle,
+} from '../../windows/focusMusic';
+import {
+  BUILTIN_AMBIENT_SOUNDS,
+  getFocusSceneById,
+} from '../../windows/focusScenes';
+import { FocusMusicDrawer } from './FocusMusicDrawer';
 import { FocusScenePicker } from './FocusScenePicker';
 
 function formatClock(sec: number): string {
@@ -59,10 +70,14 @@ export const PomodoroView: React.FC = () => {
   const scenePickerOpen = useAppStore((s) => s.scenePickerOpen);
   const setScenePickerOpen = useAppStore((s) => s.setScenePickerOpen);
   const ambientPreviewPlaying = useAppStore((s) => s.ambientPreviewPlaying);
-  const setAmbientPreviewPlaying = useAppStore((s) => s.setAmbientPreviewPlaying);
+  const dndStatus = useAppStore((s) => s.dndStatus);
+  const setDndEnabled = useAppStore((s) => s.setDndEnabled);
   const customWallpapers = useAppStore((s) => s.customWallpapers);
   const customSounds = useAppStore((s) => s.customSounds);
   const pushToast = useAppStore((s) => s.pushToast);
+
+  const musicTrackId = useFocusMusicStore((s) => s.currentTrackId);
+  const musicPlaying = useFocusMusicStore((s) => s.playing);
 
   const pomoVersion = useDataStore((s) => s.pomodoroVersion);
   const todosVersion = useDataStore((s) => s.todosVersion);
@@ -89,12 +104,14 @@ export const PomodoroView: React.FC = () => {
   const [stats, setStats] = useState<PomodoroStats | null>(null);
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [showVolumePopover, setShowVolumePopover] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'music' | 'stats'>('music');
+  const [showDndPopover, setShowDndPopover] = useState(false);
   const [showDurationSettings, setShowDurationSettings] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [hideCursor, setHideCursor] = useState(false);
   const [hintFaded, setHintFaded] = useState(false);
 
+  const dndWrapRef = useRef<HTMLDivElement | null>(null);
   const armedRef = useRef(false);
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
   const distRef = useRef(0);
@@ -132,14 +149,26 @@ export const PomodoroView: React.FC = () => {
     return () => window.clearInterval(id);
   }, [isImmersive, showClock]);
 
-  // Close drawer & volume popover on entering immersive
+  // Close drawer & DND popover on entering immersive
   useEffect(() => {
     if (isImmersive) {
       setDrawerOpen(false);
-      setShowVolumePopover(false);
+      setShowDndPopover(false);
       setScenePickerOpen(false);
     }
   }, [isImmersive, setScenePickerOpen]);
+
+  // Close DND popover when clicking outside
+  useEffect(() => {
+    if (!showDndPopover) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (dndWrapRef.current && !dndWrapRef.current.contains(e.target as Node)) {
+        setShowDndPopover(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [showDndPopover]);
 
   // Immersive mouse-move (with 900ms grace period) & Esc exit handler
   useEffect(() => {
@@ -216,10 +245,23 @@ export const PomodoroView: React.FC = () => {
     return getFocusSceneById(id).name;
   }, [fsCfg?.sceneId, customWallpapers]);
 
-  const effectiveSoundInfo = useMemo(
-    () => resolveEffectiveSoundUrl(fsCfg?.ambientSound, fsCfg?.sceneId, customSounds),
-    [fsCfg?.ambientSound, fsCfg?.sceneId, customSounds]
+  const activeMusicTrack = useMemo(
+    () => findFocusMusicTrack(musicTrackId, customSounds),
+    [musicTrackId, customSounds]
   );
+
+  const activeAmbientInfo = useMemo(() => {
+    if (!ambientPreviewPlaying) return null;
+    return BUILTIN_AMBIENT_SOUNDS.find((s) => s.id === fsCfg?.ambientSound) || null;
+  }, [ambientPreviewPlaying, fsCfg?.ambientSound]);
+
+  const anyAudioPlaying = musicPlaying || Boolean(activeAmbientInfo);
+
+  const hudPlayingLabel = musicPlaying
+    ? `♪ ${shortTrackTitle(activeMusicTrack.title)}`
+    : activeAmbientInfo
+      ? `${activeAmbientInfo.emoji} ${activeAmbientInfo.label}`
+      : '♪ 待播放';
 
   const displaySec = mode === 'stopwatch' ? elapsed : remaining;
   const progressPct =
@@ -262,16 +304,17 @@ export const PomodoroView: React.FC = () => {
     pushToast('已更新专注时长设置', 'success');
   };
 
-  const handleToggleAmbient = () => {
-    if (ambientPreviewPlaying) {
-      setAmbientPreviewPlaying(false);
+  const handleToggleDnd = () => {
+    setDndEnabled(!dndStatus.enabled).catch(() => {});
+  };
+
+  const handleToggleDrawerTab = (tab: 'music' | 'stats') => {
+    if (drawerOpen && drawerTab === tab) {
+      setDrawerOpen(false);
       return;
     }
-    if (!effectiveSoundInfo.url) {
-      pushToast(`当前为「${effectiveSoundInfo.label}」，请在场景设置中选择音效`, 'info');
-      return;
-    }
-    setAmbientPreviewPlaying(true);
+    setDrawerTab(tab);
+    setDrawerOpen(true);
   };
 
   const sidebarOffset = sidebarCollapsed ? 68 : 228;
@@ -289,12 +332,12 @@ export const PomodoroView: React.FC = () => {
     if (hudPosition === 'bottom-center') {
       return {
         bottom: 132,
-        left: `calc(${sidebarOffset}px + (100% - ${sidebarOffset}px - ${drawerOpen ? 356 : 0}px) / 2)`,
+        left: `calc(${sidebarOffset}px + (100% - ${sidebarOffset}px - ${drawerOpen ? 368 : 0}px) / 2)`,
         transform: 'translateX(-50%)',
       };
     }
     return { bottom: 28, left: sidebarOffset + 24 };
-  }, [isImmersive, hudPosition, sidebarOffset]);
+  }, [isImmersive, hudPosition, sidebarOffset, drawerOpen]);
 
   return (
     <div
@@ -304,101 +347,153 @@ export const PomodoroView: React.FC = () => {
     >
       {/* Top Floating Minimal Glass Capsule Bar (fades out in immersive) */}
       <div
-        className={`fixed z-30 flex items-center justify-between gap-2 transition-all duration-[350ms] ease-out ${
+        className={`fixed z-30 flex flex-wrap items-center justify-between gap-2 transition-all duration-[350ms] ease-out ${
           isImmersive ? 'opacity-0 pointer-events-none -translate-y-3' : 'opacity-100 translate-y-0'
         }`}
         style={{
           top: 56,
           left: sidebarOffset + 20,
-          right: drawerOpen ? 368 : 20,
+          right: drawerOpen ? 384 : 20,
         }}
       >
-        {/* Left capsules: Scene picker + Ambient sound */}
+        {/* Left capsules: Scene picker + Do Not Disturb */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setScenePickerOpen(true)}
-            className="wb-glass-pill h-9 px-3.5 rounded-full flex items-center gap-2 text-xs font-medium shadow-lg whitespace-nowrap shrink-0"
+            className="wb-glass-pill h-[38px] px-3.5 rounded-full flex items-center gap-2 text-[12.5px] font-medium whitespace-nowrap shrink-0"
             title="切换书房窗景 / 实景视频 / 外观设置"
           >
             <ImageIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-            <span>{activeSceneLabel}</span>
+            <span className="max-w-[120px] truncate">{activeSceneLabel}</span>
           </button>
 
-          <div className="relative flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleToggleAmbient}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setShowVolumePopover((v) => !v);
-              }}
-              className={`h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-medium border backdrop-blur-lg transition shadow-lg whitespace-nowrap shrink-0 ${
-                ambientPreviewPlaying
-                  ? 'bg-white/[0.24] border-white/35 text-white'
-                  : 'bg-black/25 border-white/15 text-white/85 hover:bg-black/[0.38]'
+          <div className="relative flex items-center shrink-0" ref={dndWrapRef}>
+            <div
+              className={`h-[38px] rounded-full flex items-center border transition-all duration-200 ${
+                dndStatus.enabled ? 'wb-glass-dnd-active backdrop-blur-xl' : 'wb-glass-pill'
               }`}
-              title="点击开启/关闭环境音，右键调节音量"
             >
-              {ambientPreviewPlaying ? (
-                <Volume2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              ) : (
-                <VolumeX className="w-3.5 h-3.5 text-white/65 shrink-0" />
-              )}
-              <span>{effectiveSoundInfo.label}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowVolumePopover((v) => !v)}
-              className="h-9 w-9 inline-flex items-center justify-center rounded-full wb-glass-pill shadow-lg shrink-0"
-              title="调节音量"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-white/80" />
-            </button>
-            {showVolumePopover && fsCfg && (
-              <div className="absolute left-0 top-11 w-52 p-3 rounded-2xl wb-glass-panel space-y-2 z-40">
-                <div className="flex items-center justify-between text-[11px] text-white/75">
-                  <span>环境音量</span>
-                  <span className="tabular-nums">{Math.round((fsCfg.ambientVolume ?? 0.45) * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={fsCfg.ambientVolume ?? 0.45}
-                  onChange={(e) =>
-                    updateConfig({
-                      focusScreen: { ...fsCfg, ambientVolume: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full accent-white"
+              <button
+                type="button"
+                onClick={handleToggleDnd}
+                className="h-full pl-3.5 pr-2 rounded-l-full flex items-center gap-1.5 text-[12.5px] font-medium whitespace-nowrap"
+                title="开启后静音微信 / QQ / 飞书 / 浏览器 / 系统提示音，保留 DeskSill 音频"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full transition-all ${
+                    dndStatus.enabled
+                      ? 'bg-violet-300 shadow-[0_0_10px_rgba(196,181,253,0.95)] animate-pulse'
+                      : 'bg-white/45'
+                  }`}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowVolumePopover(false);
-                    setScenePickerOpen(true);
-                  }}
-                  className="w-full text-center text-[11px] py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white/85 transition"
-                >
-                  更多音效与场景…
-                </button>
+                <BellOff className="w-3.5 h-3.5 shrink-0" />
+                <span>{dndStatus.enabled ? '勿扰中' : '勿扰模式'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDndPopover((v) => !v)}
+                className="h-full pl-1 pr-2.5 rounded-r-full flex items-center text-white/70 hover:text-white transition border-l border-white/15"
+                title="查看勿扰详情与自动开启设置"
+                aria-label="勿扰设置"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {showDndPopover && fsCfg && (
+              <div className="absolute left-0 top-[46px] w-[280px] p-3.5 rounded-[20px] wb-glass-panel space-y-2.5 z-50">
+                <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold">
+                  <span className="truncate">🔕 专注勿扰（进程静音）</span>
+                  <span
+                    className={`text-[10.5px] px-2 py-0.5 rounded-full shrink-0 font-semibold ${
+                      dndStatus.enabled
+                        ? 'bg-violet-400/30 border border-violet-300/50 text-violet-100'
+                        : 'bg-white/[0.12] text-white/75'
+                    }`}
+                  >
+                    {dndStatus.enabled ? '已开启' : '未开启'}
+                  </span>
+                </div>
+
+                {dndStatus.supported ? (
+                  <p className="text-[11.5px] text-white/75 leading-relaxed">
+                    通过 Windows 原生 Core Audio 静音其他应用提示音，
+                    <strong className="text-white">绝不静音 DeskSill 音乐与白噪音</strong>
+                    ；关闭勿扰或退出软件自动恢复。
+                  </p>
+                ) : (
+                  <p className="text-[11.5px] text-amber-200/90 leading-relaxed">
+                    {dndStatus.error || '当前系统暂不支持按进程自动静音，请配合系统「专注模式」使用。'}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  {dndStatus.enabled && dndStatus.mutedApps.length > 0 ? (
+                    dndStatus.mutedApps.map((appName) => (
+                      <span
+                        key={appName}
+                        className="text-[10.5px] px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/[0.14] text-white/80"
+                      >
+                        ✕ {appName}
+                      </span>
+                    ))
+                  ) : (
+                    <>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/[0.14] text-white/75">
+                        ✕ 微信
+                      </span>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/[0.14] text-white/75">
+                        ✕ QQ / 飞书
+                      </span>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/[0.14] text-white/75">
+                        ✕ 浏览器
+                      </span>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/[0.14] text-white/75">
+                        ✕ 系统提示音
+                      </span>
+                    </>
+                  )}
+                  <span className="text-[10.5px] px-2 py-0.5 rounded-lg bg-emerald-400/15 border border-emerald-300/35 text-emerald-200">
+                    ✓ 保留 DeskSill
+                  </span>
+                </div>
+
+                {dndStatus.error && dndStatus.supported && (
+                  <div className="text-[10.5px] text-red-200/90 bg-red-500/15 border border-red-300/25 rounded-lg px-2 py-1">
+                    {dndStatus.error}
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2 text-[11.5px] text-white/85 pt-2 border-t border-white/10 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(fsCfg.dndAutoOnFocus)}
+                    onChange={(e) => {
+                      const latestFocus = useAppStore.getState().config?.focusScreen ?? fsCfg;
+                      updateConfig({
+                        focusScreen: { ...latestFocus, dndAutoOnFocus: e.target.checked },
+                      });
+                    }}
+                    className="accent-violet-400"
+                  />
+                  <span>开始专注时自动开启勿扰模式</span>
+                </label>
               </div>
             )}
           </div>
         </div>
 
         {/* Center capsule: Mode switcher */}
-        <div className="flex items-center gap-0.5 p-1 rounded-full bg-black/[0.26] backdrop-blur-lg border border-white/[0.14] shadow-lg shrink-0">
+        <div className="wb-glass-pill-static flex items-center gap-0.5 p-1 rounded-full shrink-0">
           {MODES.map((m) => (
             <button
               key={m.id}
               type="button"
               onClick={() => setMode(m.id)}
-              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
                 mode === m.id
-                  ? 'bg-white text-slate-900 shadow-sm'
+                  ? 'bg-white/[0.95] text-slate-900 font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.22),inset_0_1px_0_#fff]'
                   : 'text-white/80 hover:text-white hover:bg-white/10'
               }`}
             >
@@ -407,19 +502,36 @@ export const PomodoroView: React.FC = () => {
           ))}
         </div>
 
-        {/* Right capsule: Stats & Todos drawer toggle */}
-        <button
-          type="button"
-          onClick={() => setDrawerOpen((v) => !v)}
-          className={`h-9 px-3.5 rounded-full flex items-center gap-1.5 text-xs font-medium border backdrop-blur-lg transition shadow-lg whitespace-nowrap shrink-0 ${
-            drawerOpen
-              ? 'bg-white text-slate-900 border-white'
-              : 'bg-black/25 border-white/15 text-white/90 hover:bg-black/[0.38]'
-          }`}
-        >
-          <BarChart3 className="w-3.5 h-3.5" />
-          <span>待办与统计</span>
-        </button>
+        {/* Right capsule: Dual Drawer Switcher (Music / Stats) */}
+        <div className="wb-glass-pill-static flex items-center gap-0.5 p-1 rounded-full shrink-0">
+          <button
+            type="button"
+            onClick={() => handleToggleDrawerTab('music')}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition ${
+              drawerOpen && drawerTab === 'music'
+                ? 'bg-white/[0.95] text-slate-900 font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.22)]'
+                : 'text-white/85 hover:text-white hover:bg-white/[0.12]'
+            }`}
+          >
+            <Music2 className="w-3.5 h-3.5" />
+            <span>音乐台</span>
+            {anyAudioPlaying && !(drawerOpen && drawerTab === 'music') && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.9)] animate-pulse" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleDrawerTab('stats')}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition ${
+              drawerOpen && drawerTab === 'stats'
+                ? 'bg-white/[0.95] text-slate-900 font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.22)]'
+                : 'text-white/85 hover:text-white hover:bg-white/[0.12]'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>待办统计</span>
+          </button>
+        </div>
       </div>
 
       {/* Optional System Clock (strictly OFF by default; only shown when user enables showClock in immersive) */}
@@ -441,47 +553,48 @@ export const PomodoroView: React.FC = () => {
           className="fixed z-25 transition-all duration-[400ms] ease-out pointer-events-none"
           style={hudStyle}
         >
-          <div
-            className={`wb-glass-hud rounded-2xl px-5 py-3.5 min-w-[218px] ${
-              isImmersive ? 'backdrop-blur-md bg-black/[0.18] border-white/[0.12]' : 'bg-black/[0.24] border-white/15'
-            }`}
-          >
+          <div className="wb-glass-hud rounded-[22px] px-5 py-4 min-w-[236px]">
             {(showCountdown || !isImmersive) && (
               <>
-                <div className="flex items-center justify-between gap-3 text-[11px] tracking-[0.14em] text-white/75 mb-1">
+                <div className="flex items-center justify-between gap-3 text-[11px] tracking-[0.1em] text-white/78 mb-1">
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        status === 'running' ? 'bg-emerald-300 animate-pulse' : 'bg-white/55'
+                        status === 'running'
+                          ? 'bg-emerald-300 shadow-[0_0_10px_rgba(110,231,183,0.9)] animate-pulse'
+                          : 'bg-white/60'
                       }`}
                     />
                     {modeLabel} · {statusText}
                   </span>
                   {!isImmersive && (
-                    <span className="text-white/55 tracking-normal">第 {completedCycles + 1} 轮</span>
+                    <span className="text-white/60 tracking-normal">第 {completedCycles + 1} 轮</span>
                   )}
                 </div>
                 <div
                   className="font-extralight font-mono tabular-nums tracking-tight leading-none text-white"
                   style={{
-                    fontSize: isImmersive ? 'clamp(52px, 6.2vw, 72px)' : 'clamp(42px, 4.6vw, 56px)',
-                    textShadow: '0 4px 20px rgba(0,0,0,0.35)',
+                    fontSize: isImmersive ? 'clamp(52px, 6.2vw, 72px)' : 'clamp(42px, 4.4vw, 56px)',
+                    textShadow: '0 4px 20px rgba(0,0,0,0.36)',
                   }}
                 >
                   {formatClock(displaySec)}
                 </div>
-                <div className="w-full h-[2px] rounded-full bg-white/[0.18] overflow-hidden mt-3">
+                <div className="w-full h-[3px] rounded-full bg-white/[0.18] overflow-hidden mt-3">
                   <div
-                    className="h-full bg-white/90 rounded-full transition-all duration-700"
+                    className="h-full rounded-full transition-all duration-700 bg-[linear-gradient(90deg,rgba(255,255,255,0.92),rgba(125,211,252,0.95))] shadow-[0_0_10px_rgba(125,211,252,0.55)]"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
               </>
             )}
 
-            {(showTopic || !isImmersive) && activeTopicLabel && (
-              <div className="mt-2 text-xs text-white/80 max-w-[240px] truncate">
-                {activeTopicLabel}
+            {(showTopic || !isImmersive) && (
+              <div className="mt-2.5 flex items-center justify-between gap-2.5 text-[11.5px] text-white/82">
+                <span className="max-w-[140px] truncate">{activeTopicLabel}</span>
+                <span className="text-[10.5px] text-sky-200 max-w-[106px] truncate shrink-0">
+                  {hudPlayingLabel}
+                </span>
               </div>
             )}
           </div>
@@ -494,16 +607,13 @@ export const PomodoroView: React.FC = () => {
           isImmersive ? 'opacity-0 pointer-events-none translate-y-4' : 'opacity-100 translate-y-0'
         }`}
         style={{
-          left:
-            hudPosition === 'bottom-left'
-              ? `calc(${sidebarOffset}px + (100% - ${sidebarOffset}px - ${drawerOpen ? 356 : 0}px) / 2)`
-              : `calc(${sidebarOffset}px + (100% - ${sidebarOffset}px - ${drawerOpen ? 356 : 0}px) / 2)`,
+          left: `calc(${sidebarOffset}px + (100% - ${sidebarOffset}px - ${drawerOpen ? 368 : 0}px) / 2)`,
           transform: 'translateX(-50%)',
         }}
       >
         {/* Minimal target input pill */}
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/[0.26] backdrop-blur-lg border border-white/[0.14] shadow-lg">
-          <span className="text-[11px] text-white/55 shrink-0">目标</span>
+        <div className="wb-glass-pill-static flex items-center gap-2 px-4 py-1.5 rounded-full">
+          <span className="text-[11px] text-white/60 shrink-0">目标</span>
           <input
             value={boundTodoId ? boundTodoTitle : topic}
             onChange={(e) => {
@@ -513,17 +623,17 @@ export const PomodoroView: React.FC = () => {
               setTopic(e.target.value);
             }}
             placeholder="写下此刻专注的一件事…"
-            className="bg-transparent border-none outline-none text-xs text-white placeholder:text-white/45 w-48 sm:w-56"
+            className="bg-transparent border-none outline-none text-[12.5px] text-white placeholder:text-white/48 w-48 sm:w-56"
           />
         </div>
 
-        {/* Compact control dock */}
-        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-full bg-black/30 backdrop-blur-xl border border-white/15 shadow-2xl">
+        {/* Compact Liquid Glass control dock */}
+        <div className="wb-glass-pill-static flex items-center gap-1.5 px-2.5 py-[7px] rounded-full">
           <button
             type="button"
             onClick={reset}
             title="重置计时"
-            className="h-9 w-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.12] transition"
+            className="h-[38px] w-[38px] rounded-full border border-transparent flex items-center justify-center text-white/82 hover:text-white hover:bg-white/[0.16] hover:border-white/[0.22] transition"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -531,7 +641,7 @@ export const PomodoroView: React.FC = () => {
           <button
             type="button"
             onClick={toggle}
-            className="h-9 px-5 rounded-full bg-white text-slate-900 hover:bg-white/[0.92] font-semibold text-xs flex items-center gap-1.5 shadow transition"
+            className="h-[38px] px-5 rounded-full bg-[linear-gradient(180deg,#ffffff_0%,#f1f5f9_100%)] text-slate-900 border border-white/85 font-semibold text-[12.5px] flex items-center gap-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.28),inset_0_1px_0_#fff] hover:-translate-y-[1px] hover:scale-[1.02] hover:shadow-[0_12px_26px_rgba(0,0,0,0.34)] active:scale-95 transition"
           >
             {status === 'running' ? (
               <>
@@ -549,7 +659,7 @@ export const PomodoroView: React.FC = () => {
               type="button"
               onClick={finishEarlyAndSave}
               title="提前结束并记录"
-              className="h-9 w-9 rounded-full flex items-center justify-center text-emerald-300 hover:bg-emerald-500/20 transition"
+              className="h-[38px] w-[38px] rounded-full border border-transparent flex items-center justify-center text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-300/30 transition"
             >
               <CheckCircle2 className="w-4 h-4" />
             </button>
@@ -558,19 +668,19 @@ export const PomodoroView: React.FC = () => {
               type="button"
               onClick={skip}
               title="跳过当前阶段"
-              className="h-9 w-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.12] transition"
+              className="h-[38px] w-[38px] rounded-full border border-transparent flex items-center justify-center text-white/82 hover:text-white hover:bg-white/[0.16] hover:border-white/[0.22] transition"
             >
               <SkipForward className="w-4 h-4" />
             </button>
           )}
 
-          <div className="w-px h-5 bg-white/15 mx-0.5" />
+          <div className="w-px h-[22px] bg-white/[0.18] mx-0.5" />
 
           <button
             type="button"
             onClick={() => openFocusScreen()}
             title="纯净全屏（原地隐藏侧边栏与任务栏）"
-            className="h-9 px-3 rounded-full flex items-center gap-1.5 text-xs text-white/85 hover:text-white hover:bg-white/[0.12] transition"
+            className="h-[38px] px-3 rounded-full border border-transparent flex items-center gap-1.5 text-xs font-medium text-white/90 hover:text-white hover:bg-white/[0.16] hover:border-white/[0.22] transition"
           >
             <Maximize2 className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">纯净全屏</span>
@@ -580,10 +690,10 @@ export const PomodoroView: React.FC = () => {
             type="button"
             onClick={() => toggleFloatingTimer()}
             title={floatingTimerOpen ? '隐藏置顶小窗' : '置顶小窗'}
-            className={`h-9 w-9 rounded-full flex items-center justify-center transition ${
+            className={`h-[38px] w-[38px] rounded-full border flex items-center justify-center transition ${
               floatingTimerOpen
-                ? 'bg-white/[0.22] text-white'
-                : 'text-white/75 hover:text-white hover:bg-white/[0.12]'
+                ? 'bg-white/[0.22] border-white/30 text-white'
+                : 'border-transparent text-white/82 hover:text-white hover:bg-white/[0.16] hover:border-white/[0.22]'
             }`}
           >
             <PictureInPicture2 className="w-3.5 h-3.5" />
@@ -592,52 +702,66 @@ export const PomodoroView: React.FC = () => {
           <button
             type="button"
             onClick={() => setScenePickerOpen(true)}
-            title="场景与外观设置"
-            className="h-9 w-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.12] transition"
+            title="窗景场景与外观设置"
+            className="h-[38px] w-[38px] rounded-full border border-transparent flex items-center justify-center text-white/82 hover:text-white hover:bg-white/[0.16] hover:border-white/[0.22] transition"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Right Collapsible Glassmorphic Drawer (Todos, Stats, Logs, Duration Settings) */}
+      {/* Right Collapsible Liquid-Glass Dual Drawer (Music Player / Todos & Stats) */}
       <aside
-        className={`fixed top-14 right-4 bottom-4 z-30 w-[340px] rounded-2xl wb-glass-panel flex flex-col overflow-hidden transition-all duration-300 ease-out ${
+        className={`fixed top-14 right-4 bottom-4 z-30 w-[352px] rounded-[26px] wb-glass-panel flex flex-col overflow-hidden transition-all duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           drawerOpen && !isImmersive
             ? 'translate-x-0 opacity-100 pointer-events-auto'
-            : 'translate-x-[370px] opacity-0 pointer-events-none'
+            : 'translate-x-[384px] opacity-0 pointer-events-none'
         }`}
       >
-        <div className="shrink-0 px-4 py-3 border-b border-white/10 flex items-center justify-between">
-          <div className="text-sm font-semibold text-white">待办与专注统计</div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setShowDurationSettings((v) => !v)}
-              title="时长设置"
-              className={`p-1.5 rounded-lg transition ${
-                showDurationSettings
-                  ? 'bg-white/20 text-white'
-                  : 'text-white/65 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
+        <div className="shrink-0 px-4 py-3.5 border-b border-white/[0.12] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[14px] font-semibold text-white truncate">
+              {drawerTab === 'music' ? '专注音乐台' : '待办与专注统计'}
+            </span>
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-300/[0.18] border border-sky-300/[0.34] text-sky-200 shrink-0">
+              {drawerTab === 'music'
+                ? `${BUILTIN_FOCUS_MUSIC.length} 首精选`
+                : `今日 ${stats?.todayMinutes ?? 0}m`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {drawerTab === 'stats' && (
+              <button
+                type="button"
+                onClick={() => setShowDurationSettings((v) => !v)}
+                title="时长设置"
+                className={`p-1.5 rounded-[10px] transition ${
+                  showDurationSettings
+                    ? 'bg-white/20 text-white'
+                    : 'text-white/65 hover:text-white hover:bg-white/[0.14]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              title="收起抽屉"
-              className="p-1.5 rounded-lg text-white/65 hover:text-white hover:bg-white/10 transition"
+              title="收起侧边栏"
+              className="p-1.5 rounded-[10px] text-white/68 hover:text-white hover:bg-white/[0.14] transition"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+        {drawerTab === 'music' ? (
+          <FocusMusicDrawer />
+        ) : (
+        <div className="flex-1 overflow-y-auto wb-glass-scrollbar p-4 space-y-4 text-xs">
           {/* Duration Settings */}
           {showDurationSettings && config && (
-            <div className="p-3 rounded-xl bg-white/[0.08] border border-white/[0.12] grid grid-cols-3 gap-2">
+            <div className="wb-glass-card p-3 rounded-2xl grid grid-cols-3 gap-2">
               <div>
                 <label className="text-[10px] text-white/60 block mb-1">专注(分)</label>
                 <input
@@ -676,7 +800,7 @@ export const PomodoroView: React.FC = () => {
 
           {/* Bind Todo */}
           <div className="space-y-1.5">
-            <div className="text-white/70 font-medium">绑定待办任务</div>
+            <div className="text-white/75 font-medium">绑定待办任务</div>
             <select
               value={boundTodoId ?? ''}
               onChange={(e) => {
@@ -699,7 +823,7 @@ export const PomodoroView: React.FC = () => {
 
           {/* KPI cards */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-xl bg-white/[0.08] border border-white/10">
+            <div className="wb-glass-card p-3 rounded-2xl">
               <div className="text-white/60 text-[11px]">今日专注</div>
               <div className="text-xl font-semibold text-white mt-0.5 tabular-nums">
                 {stats?.todayMinutes ?? 0}{' '}
@@ -707,7 +831,7 @@ export const PomodoroView: React.FC = () => {
               </div>
               <div className="text-[10px] text-white/50 mt-0.5">共 {stats?.todayCount ?? 0} 次</div>
             </div>
-            <div className="p-3 rounded-xl bg-white/[0.08] border border-white/10">
+            <div className="wb-glass-card p-3 rounded-2xl">
               <div className="text-white/60 text-[11px]">近 7 天累计</div>
               <div className="text-xl font-semibold text-sky-300 mt-0.5 tabular-nums">
                 {stats?.weekMinutes ?? 0}{' '}
@@ -718,8 +842,8 @@ export const PomodoroView: React.FC = () => {
           </div>
 
           {/* 7-day trend chart */}
-          <div className="p-3 rounded-xl bg-white/[0.06] border border-white/10">
-            <div className="text-white/80 font-medium mb-2">近 7 天专注趋势</div>
+          <div className="wb-glass-card p-3 rounded-2xl">
+            <div className="text-white/85 font-medium mb-2">近 7 天专注趋势</div>
             <div className="h-[140px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={stats?.dailyChart || []}>
@@ -753,9 +877,9 @@ export const PomodoroView: React.FC = () => {
 
           {/* Today focus logs */}
           <div className="space-y-2">
-            <div className="text-white/80 font-medium">今日专注流水</div>
+            <div className="text-white/85 font-medium">今日专注流水</div>
             {!stats || stats.sessionsToday.length === 0 ? (
-              <div className="text-white/45 text-center py-5 rounded-xl border border-dashed border-white/[0.12]">
+              <div className="text-white/45 text-center py-5 rounded-2xl border border-dashed border-white/[0.14]">
                 今天还没有专注记录
               </div>
             ) : (
@@ -763,7 +887,7 @@ export const PomodoroView: React.FC = () => {
                 {stats.sessionsToday.map((s) => (
                   <div
                     key={s.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.08] border border-white/10"
+                    className="wb-glass-card flex items-center justify-between gap-2 p-2.5 rounded-2xl"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-white truncate">
@@ -799,6 +923,7 @@ export const PomodoroView: React.FC = () => {
             )}
           </div>
         </div>
+        )}
       </aside>
 
       {/* Subtle Bottom Exit Hint (only in immersive) */}

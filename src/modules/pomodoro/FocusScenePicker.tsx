@@ -1,16 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FolderDown,
   Image as ImageIcon,
   Maximize2,
-  Music,
-  Play,
   Plus,
   Sparkles,
-  Square,
   Trash2,
   Video,
-  Volume2,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -20,10 +16,8 @@ import type {
   FocusScreenSettings,
 } from '../../types/workbench';
 import {
-  BUILTIN_AMBIENT_SOUNDS,
   getFocusSceneById,
   LIVE_AMBIENT_SCENES,
-  resolveEffectiveSoundUrl,
   STATIC_STUDY_SCENES,
 } from '../../windows/focusScenes';
 
@@ -98,14 +92,32 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
   const openFocusScreen = useAppStore((s) => s.openFocusScreen);
   const pushToast = useAppStore((s) => s.pushToast);
   const wallpapers = useAppStore((s) => s.customWallpapers);
-  const customSounds = useAppStore((s) => s.customSounds);
   const refreshMediaAssets = useAppStore((s) => s.refreshMediaAssets);
-  const ambientPreviewPlaying = useAppStore((s) => s.ambientPreviewPlaying);
-  const setAmbientPreviewPlaying = useAppStore((s) => s.setAmbientPreviewPlaying);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [importingAudio, setImportingAudio] = useState(false);
+  const dimTimerRef = useRef<number | null>(null);
+  const pendingDimRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dimTimerRef.current !== null) {
+        window.clearTimeout(dimTimerRef.current);
+        dimTimerRef.current = null;
+        if (pendingDimRef.current !== null) {
+          const val = pendingDimRef.current;
+          pendingDimRef.current = null;
+          const latest = useAppStore.getState().config?.focusScreen;
+          if (latest) {
+            useAppStore
+              .getState()
+              .updateConfig({ focusScreen: { ...latest, overlayDim: val } })
+              .catch(() => {});
+          }
+        }
+      }
+    };
+  }, []);
 
   const fsCfg = config?.focusScreen ?? null;
 
@@ -127,11 +139,6 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
-  const effectiveSoundInfo = useMemo(
-    () => resolveEffectiveSoundUrl(fsCfg?.ambientSound, fsCfg?.sceneId, customSounds),
-    [fsCfg?.ambientSound, fsCfg?.sceneId, customSounds]
-  );
-
   const handleCustomVideoError = useCallback(
     (name: string) => {
       pushToast(
@@ -149,19 +156,34 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
     : getFocusSceneById(fsCfg.sceneId).id;
 
   const patchFocus = async (patch: Partial<FocusScreenSettings>) => {
-    await updateConfig({ focusScreen: { ...fsCfg, ...patch } });
+    const latestFocus = useAppStore.getState().config?.focusScreen ?? fsCfg;
+    await updateConfig({ focusScreen: { ...latestFocus, ...patch } });
   };
 
-  const toggleSoundPreview = () => {
-    if (ambientPreviewPlaying) {
-      setAmbientPreviewPlaying(false);
-      return;
+  const handleOverlayDimChange = (nextDim: number) => {
+    const curCfg = useAppStore.getState().config;
+    if (!curCfg) return;
+    pendingDimRef.current = nextDim;
+    useAppStore.setState({
+      config: {
+        ...curCfg,
+        focusScreen: { ...curCfg.focusScreen, overlayDim: nextDim },
+      },
+    });
+    if (dimTimerRef.current !== null) {
+      window.clearTimeout(dimTimerRef.current);
     }
-    if (!effectiveSoundInfo.url) {
-      pushToast(`当前设置为「${effectiveSoundInfo.label}」，请先选择一个音效`, 'info');
-      return;
-    }
-    setAmbientPreviewPlaying(true);
+    dimTimerRef.current = window.setTimeout(() => {
+      dimTimerRef.current = null;
+      const val = pendingDimRef.current ?? nextDim;
+      pendingDimRef.current = null;
+      const latest = useAppStore.getState().config?.focusScreen;
+      if (!latest) return;
+      useAppStore
+        .getState()
+        .updateConfig({ focusScreen: { ...latest, overlayDim: val } })
+        .catch(() => {});
+    }, 180);
   };
 
   const handleImportWallpaper = async (fromWE = false) => {
@@ -192,33 +214,6 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
       await patchFocus({ sceneId: 'study-snow' });
     }
     pushToast('已移除自定义壁纸', 'info');
-  };
-
-  const handleImportSound = async () => {
-    setImportingAudio(true);
-    try {
-      const res = await window.workbenchAPI.wallpapers.importSound();
-      if (res.error) {
-        pushToast(res.error, 'error');
-        return;
-      }
-      if (!res.canceled && res.sound) {
-        await refreshMediaAssets();
-        await patchFocus({ ambientSound: res.sound.id });
-        pushToast(`已导入环境音频：${res.sound.name}`, 'success');
-      }
-    } finally {
-      setImportingAudio(false);
-    }
-  };
-
-  const handleDeleteSound = async (filename: string, id: string) => {
-    await window.workbenchAPI.wallpapers.removeSound(filename);
-    await refreshMediaAssets();
-    if (fsCfg.ambientSound === id) {
-      await patchFocus({ ambientSound: 'auto' });
-    }
-    pushToast('已移除自定义音频', 'info');
   };
 
   return (
@@ -469,104 +464,10 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
             )}
           </section>
 
-          {/* Audio + Appearance controls */}
-          <section className="pt-4 border-t border-white/10 grid grid-cols-1 md:grid-cols-12 gap-5 text-xs">
-            {/* Ambient Sound */}
-            <div className="md:col-span-5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-white/85 flex items-center gap-1.5">
-                  <Volume2 className="w-3.5 h-3.5 text-sky-300" /> 环境白噪音与音量
-                </span>
-                <button
-                  type="button"
-                  onClick={toggleSoundPreview}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${
-                    ambientPreviewPlaying
-                      ? 'bg-white text-slate-900 border-white'
-                      : 'bg-white/[0.08] border-white/15 text-white/85 hover:bg-white/[0.16]'
-                  }`}
-                >
-                  {ambientPreviewPlaying ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                  {ambientPreviewPlaying ? '停止' : '试听'}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={fsCfg.ambientSound}
-                  onChange={(e) => patchFocus({ ambientSound: e.target.value })}
-                  className="flex-1 rounded-lg bg-white/[0.08] border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-white/40"
-                >
-                  <option value="auto" className="bg-slate-900 text-white">
-                    自动匹配当前场景（{effectiveSoundInfo.label}）
-                  </option>
-                  <option value="none" className="bg-slate-900 text-white">
-                    静音
-                  </option>
-                  <optgroup label="内置自然录音（6 款）" className="bg-slate-900 text-white">
-                    {BUILTIN_AMBIENT_SOUNDS.map((s) => (
-                      <option key={s.id} value={s.id} className="bg-slate-900 text-white">
-                        {s.emoji} {s.label} — {s.subtitle}
-                      </option>
-                    ))}
-                  </optgroup>
-                  {customSounds.length > 0 && (
-                    <optgroup label="我导入的音频" className="bg-slate-900 text-white">
-                      {customSounds.map((s) => (
-                        <option key={s.id} value={s.id} className="bg-slate-900 text-white">
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-                <button
-                  type="button"
-                  disabled={importingAudio}
-                  onClick={handleImportSound}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.08] hover:bg-white/[0.16] text-white/85 shrink-0 transition"
-                >
-                  <Music className="w-3.5 h-3.5" /> 导入
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-white/60 shrink-0">音量</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={fsCfg.ambientVolume}
-                  onChange={(e) => patchFocus({ ambientVolume: Number(e.target.value) })}
-                  className="flex-1 accent-white"
-                />
-                <span className="w-8 text-right tabular-nums text-white/70">
-                  {Math.round((fsCfg.ambientVolume ?? 0.45) * 100)}%
-                </span>
-              </div>
-              {customSounds.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {customSounds.map((snd) => (
-                    <span
-                      key={snd.id}
-                      className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-white/80"
-                    >
-                      {snd.name}
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSound(snd.filename, snd.id)}
-                        className="hover:text-red-300 ml-0.5"
-                        title="移除音频"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
+          {/* Appearance controls (white noise moved to right-side Music Drawer) */}
+          <section className="pt-4 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
             {/* HUD Position & Dim */}
-            <div className="md:col-span-4 space-y-3">
+            <div className="space-y-3">
               <div>
                 <div className="font-medium text-white/85 mb-1.5">计时器位置</div>
                 <div className="grid grid-cols-3 gap-1">
@@ -595,7 +496,7 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
                   max={0.45}
                   step={0.01}
                   value={Math.min(0.45, fsCfg.overlayDim ?? 0.05)}
-                  onChange={(e) => patchFocus({ overlayDim: Number(e.target.value) })}
+                  onChange={(e) => handleOverlayDimChange(Number(e.target.value))}
                   className="flex-1 accent-white"
                 />
                 <span className="w-8 text-right tabular-nums text-white/70">
@@ -605,44 +506,46 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
             </div>
 
             {/* Toggles & Sensitivity */}
-            <div className="md:col-span-3 space-y-2">
+            <div className="space-y-2">
               <div className="font-medium text-white/85 mb-1">全屏显示与退出</div>
-              <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fsCfg.autoEnterOnFocus}
-                  onChange={(e) => patchFocus({ autoEnterOnFocus: e.target.checked })}
-                  className="accent-sky-400"
-                />
-                开始专注自动全屏
-              </label>
-              <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fsCfg.showClock}
-                  onChange={(e) => patchFocus({ showClock: e.target.checked })}
-                  className="accent-sky-400"
-                />
-                显示可选系统时间
-              </label>
-              <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fsCfg.showCountdown}
-                  onChange={(e) => patchFocus({ showCountdown: e.target.checked })}
-                  className="accent-sky-400"
-                />
-                显示倒计时与进度条
-              </label>
-              <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fsCfg.showTopic}
-                  onChange={(e) => patchFocus({ showTopic: e.target.checked })}
-                  className="accent-sky-400"
-                />
-                显示专注主题
-              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={fsCfg.autoEnterOnFocus}
+                    onChange={(e) => patchFocus({ autoEnterOnFocus: e.target.checked })}
+                    className="accent-sky-400"
+                  />
+                  开始专注自动全屏
+                </label>
+                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={fsCfg.showClock}
+                    onChange={(e) => patchFocus({ showClock: e.target.checked })}
+                    className="accent-sky-400"
+                  />
+                  显示可选系统时间
+                </label>
+                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={fsCfg.showCountdown}
+                    onChange={(e) => patchFocus({ showCountdown: e.target.checked })}
+                    className="accent-sky-400"
+                  />
+                  显示倒计时与进度条
+                </label>
+                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={fsCfg.showTopic}
+                    onChange={(e) => patchFocus({ showTopic: e.target.checked })}
+                    className="accent-sky-400"
+                  />
+                  显示专注主题
+                </label>
+              </div>
 
               <div className="pt-1.5">
                 <div className="text-[11px] text-white/60 mb-1">滑鼠退出灵敏度</div>

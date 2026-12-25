@@ -261,4 +261,52 @@ describe('RealAmbientPlayer', () => {
     second.emit('error');
     expect(onError).toHaveBeenCalledTimes(1);
   });
+
+  it('completes fade-out and pauses audio even when stop() is called repeatedly', async () => {
+    const player = new RealAmbientPlayer();
+    player.play('workbench-media://sounds/ocean.mp3', 0.7);
+    const first = MockAudioElement.instances[0];
+    await Promise.resolve();
+    vi.advanceTimersByTime(500);
+    expect(first.paused).toBe(false);
+
+    // Simulate two back-to-back renders calling stop(220) within 10ms
+    player.stop(220);
+    vi.advanceTimersByTime(10);
+    player.stop(220);
+    vi.advanceTimersByTime(300);
+
+    expect(first.paused).toBe(true);
+    expect(first.volume).toBe(0);
+    expect(first.src).toBe('');
+  });
+
+  it('immediately kills fading-out audio when play() or stopImmediate() is called mid-fade', async () => {
+    const player = new RealAmbientPlayer();
+    player.play('workbench-media://sounds/ocean.mp3', 0.7);
+    const first = MockAudioElement.instances[0];
+    await Promise.resolve();
+    vi.advanceTimersByTime(500);
+
+    player.stop(220);
+    vi.advanceTimersByTime(50);
+    expect(first.paused).toBe(false);
+
+    player.play('workbench-media://sounds/rain.mp3', 0.5);
+    const second = MockAudioElement.instances[1];
+    expect(first.paused).toBe(true);
+    expect(first.volume).toBe(0);
+    expect(first.src).toBe('');
+
+    await Promise.resolve();
+    vi.advanceTimersByTime(500);
+    expect(second.paused).toBe(false);
+
+    player.stop(220);
+    vi.advanceTimersByTime(50);
+    player.stopImmediate();
+    expect(second.paused).toBe(true);
+    expect(second.volume).toBe(0);
+    expect(second.src).toBe('');
+  });
 });
