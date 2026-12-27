@@ -16,11 +16,12 @@
     "test": "vitest run",
     "dist:portable": "npm run build && electron-builder --win portable",
     "dist:nsis": "npm run build && electron-builder --win nsis",
+    "dist:win:zip": "npm run build && electron-builder --win zip",
     "dist:mac": "npm run build && electron-builder --mac dmg zip --arm64 --x64",
     "dist:mac:arm64": "npm run build && electron-builder --mac dmg zip --arm64",
     "dist:mac:x64": "npm run build && electron-builder --mac dmg zip --x64",
     "dist:mac:zip": "npm run build && electron-builder --mac zip --arm64 --x64",
-    "dist": "npm run build && electron-builder --win portable nsis"
+    "dist": "npm run build && electron-builder --win portable nsis zip"
   },
   "dependencies": {
     "@dagrejs/dagre": "^1.1.4",

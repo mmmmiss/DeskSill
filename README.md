@@ -32,20 +32,23 @@
 
 | 你的电脑 | 推荐下载版本 | 安装包体积 | 说明 |
 | :--- | :--- | :---: | :--- |
-| **Windows 10 / 11（推荐）** | **[⬇️ DeskSill-1.2.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-portable.exe)** | 208 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
+| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.2.0-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-win-x64.zip)** | 241 MB | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
+| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.2.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-portable.exe)** | 208 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
 | **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.2.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-Setup.exe)** | 304 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
 | **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.2.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-arm64.dmg)** | 230 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-arm64.zip)） |
 | **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.2.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-x64.dmg)** | 235 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/DeskSill-1.2.0-mac-x64.zip)） |
 
-> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本与更新日志。
+> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本、更新日志与 **[SHA256SUMS.txt](https://github.com/mmmmiss/DeskSill/releases/download/v1.2.0/SHA256SUMS.txt)** 哈希校验文件。
 >
 > 💡 **不知道自己的 Mac 是什么芯片？** 点击屏幕左上角 **🍎 苹果图标 → 关于本机**：写着 `Apple M1/M2/M3/M4` 下 **arm64**，写着 `Intel` 下 **x64**。
 
 <details>
-<summary><b>⚠️ Windows / macOS 首次打开提示安全拦截？点这里 10 秒解决</b></summary>
+<summary><b>⚠️ 下载提示「很少有人下载」或首次打开提示安全拦截？点这里 10 秒解决</b></summary>
 
-因为本项目为个人完全免费开源软件，暂未购买昂贵的商业数字签名证书，系统首次打开时可能会例行弹出安全提示，**放心放行即可**：
+因个人免费开源软件暂未完成受信任数字签名（正在申请 SignPath Foundation 免费开源代码签名，详见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)），浏览器或系统首次下载/打开时可能例行弹出提示，**所有发行包均由公开 GitHub Actions 构建并附带 `SHA256SUMS.txt` 校验**，放心放行即可：
 
+- **Edge 下载栏提示「很少有人下载 DeskSill-1.2.0-portable.exe」**：
+  将鼠标移到该下载项上 → 点击右侧 **`...`** → 选择 **「保留」** → 点击 **「显示更多」** → 点击 **「仍然保留」**（或者直接下载上方的 **Windows 绿色 `.zip` 压缩包**）。
 - **Windows 弹出蓝色提示「Windows 已保护你的电脑」**：
   点击左上角小字 **「更多信息」** → 点击下方 **「仍要运行」** 即可正常启动（只需点一次）。
 - **macOS 提示「已损坏，无法打开」或「无法验证开发者」**：
@@ -246,6 +249,8 @@ npm run dist:mac
 ## 📄 开源协议与素材说明
 
 - 本项目源码基于 **[MIT License](LICENSE)** 开源。
+- 隐私与本地数据说明详见 **[PRIVACY.md](PRIVACY.md)**。
+- 代码签名政策（含 SignPath Foundation 申请说明）详见 **[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)**。
 - 内置实景动态壁纸、精选纯音乐与自然环境录音的来源与授权说明详见 **[ASSETS-LICENSE.md](ASSETS-LICENSE.md)**。
 
 <div align="center">

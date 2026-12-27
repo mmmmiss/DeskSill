@@ -75,6 +75,7 @@ jobs:
           path: |
             release/*-portable.exe
             release/*-Setup.exe
+            release/*-win-*.zip
 
   publish-release:
     name: Publish GitHub Release
@@ -87,6 +88,12 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum DeskSill-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
