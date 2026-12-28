@@ -108,10 +108,10 @@ export function detectInstallKind(params: {
     if (params.portableExecutableFile && params.portableExecutableFile.trim()) {
       return 'win-portable';
     }
-    const dir = path.dirname(params.execPath);
+    const dir = path.win32.dirname(params.execPath);
     const uninstallCandidates = [
-      path.join(dir, 'Uninstall DeskSill.exe'),
-      path.join(dir, 'unins000.exe'),
+      path.win32.join(dir, 'Uninstall DeskSill.exe'),
+      path.win32.join(dir, 'unins000.exe'),
     ];
     if (uninstallCandidates.some((p) => params.fileExists(p))) {
       return 'win-setup';
@@ -134,7 +134,7 @@ export function parseSha256Sums(content: string): Map<string, string> {
     if (!match) continue;
     const hash = match[1].toLowerCase();
     const rawName = match[2].trim().replace(/^\.\//, '');
-    const baseName = path.basename(rawName);
+    const baseName = rawName.split(/[\\/]/).pop() || '';
     if (baseName) {
       map.set(baseName, hash);
       map.set(baseName.toLowerCase(), hash);
@@ -316,10 +316,10 @@ export function resolvePortableTargetFilename(
   currentExePath: string,
   nextVersion: string
 ): string {
-  const dir = path.dirname(currentExePath);
-  const base = path.basename(currentExePath);
+  const dir = path.win32.dirname(currentExePath);
+  const base = path.win32.basename(currentExePath);
   if (/^DeskSill-\d+\.\d+\.\d+.*-portable\.exe$/i.test(base)) {
-    return path.join(dir, `DeskSill-${normalizeVersion(nextVersion)}-portable.exe`);
+    return path.win32.join(dir, `DeskSill-${normalizeVersion(nextVersion)}-portable.exe`);
   }
   return currentExePath;
 }

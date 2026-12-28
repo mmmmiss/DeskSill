@@ -25,6 +25,10 @@ DeskSill 采用 **零编译、纯本地、沙箱隔离** 的插件架构。无�
   "author": "Your Name",
   "icon": "🚀",
   "entry": "index.html",
+  "widget": {
+    "defaultSpan": 6,
+    "defaultRows": 1
+  },
   "permissions": ["storage", "toast", "theme"]
 }
 ```
@@ -34,11 +38,14 @@ DeskSill 采用 **零编译、纯本地、沙箱隔离** 的插件架构。无�
 - `name`：必填，最长 40 个字符。
 - `version`：可选，默认 `"1.0.0"`。
 - `entry`：可选，默认 `"index.html"`，必须是插件目录内的相对 `.html` 文件路径，禁止 `..`。
+- `widget`：可选（SDK `v1.1` 新增），声明该插件固定到「自定义 Bento 首页」时的默认大小与可选专用入口（`entry` 必须为插件目录内的相对 `.html` 路径，`defaultSpan` 为 `6 | 12`，`defaultRows` 为 `1 | 2`）。**不填 `widget` 的旧插件也 100% 自动兼容**。
 - `permissions`：最小权限白名单数组，未声明的 SDK 方法会被宿主拒绝调用。
 
 ## 3. 可用权限与 `window.DeskSill` SDK
 
-宿主加载插件页面时会自动注入 `window.DeskSill`（无需手动 `<script src=...>`；同时保留 `window.StudyDesk` 兼容别名以兼容历史插件）：
+宿主加载插件页面时会自动注入 `window.DeskSill`（SDK `v1.1`，无需手动 `<script src=...>`；同时保留 `window.StudyDesk` 兼容别名以兼容历史插件）：
+
+- **模式识别**：`window.DeskSill.mode` 返回 `'full' | 'widget'`，`window.DeskSill.isWidget` 返回布尔值；宿主同时在 `<html>` 上设置 `data-desksill-mode="widget" | "full"`，方便通过 CSS `html[data-desksill-mode="widget"]` 定制首页紧凑卡片样式（在 `widget` 模式下宿主会自动将 `--bg-app` 对齐为卡片背景色 `--bg-card`，旧插件无需修改也能无接缝融入首页卡片）。
 
 | 权限名 | API 方法 | 说明 |
 | :--- | :--- | :--- |

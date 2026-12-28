@@ -183,7 +183,7 @@ describe('updaterUtils', () => {
   it('resolves portable target filenames preserving custom names', () => {
     expect(
       resolvePortableTargetFilename('D:\\Apps\\DeskSill-1.2.0-portable.exe', '1.3.0')
-    ).toMatch(/DeskSill-1\.3\.0-portable\.exe$/);
+    ).toBe('D:\\Apps\\DeskSill-1.3.0-portable.exe');
     expect(resolvePortableTargetFilename('D:\\Apps\\DeskSill.exe', '1.3.0')).toBe(
       'D:\\Apps\\DeskSill.exe'
     );
