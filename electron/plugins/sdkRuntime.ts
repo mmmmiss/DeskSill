@@ -74,12 +74,12 @@ export function buildPluginThemeInitMarkup(
   const scheme = isDark ? 'dark' : 'light';
   const modeVal = isWidget ? 'widget' : 'full';
   const widgetCss = isWidget
-    ? `html,body{background-color:${cardBg}!important;margin:0;overflow-x:hidden;}::-webkit-scrollbar{width:5px;height:5px;}::-webkit-scrollbar-thumb{background:${vars['--border-strong']};border-radius:999px;}::-webkit-scrollbar-track{background:transparent;}`
+    ? `html,body{min-height:100%;background-color:var(--bg-card,${cardBg})!important;color:var(--text-primary,${vars['--text-primary']});margin:0;overflow-x:hidden;}::-webkit-scrollbar{width:5px;height:5px;}::-webkit-scrollbar-thumb{background:var(--border-strong,${vars['--border-strong']});border-radius:999px;}::-webkit-scrollbar-track{background:transparent;}`
     : '';
   const modeScript = isDark
     ? `<script>document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';document.documentElement.dataset.desksillMode='${modeVal}';</script>`
     : `<script>document.documentElement.style.colorScheme='light';document.documentElement.dataset.desksillMode='${modeVal}';</script>`;
-  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}html,body{background-color:${bg};color:${vars['--text-primary']};}${widgetCss}</style>${modeScript}`;
+  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}html,body{min-height:100%;background-color:var(--bg-app,${bg});color:var(--text-primary,${vars['--text-primary']});}${widgetCss}</style>${modeScript}`;
 }
 
 export function injectPluginHtmlHead(

@@ -72,4 +72,15 @@ describe('plugin theme init injection', () => {
     expect(lightWidget).toContain("dataset.desksillMode='widget'");
     expect(lightWidget).not.toContain("classList.add('dark')");
   });
+
+  it('uses CSS variables and min-height:100% so dynamic theme toggles update the full canvas', () => {
+    const fullMarkup = buildPluginThemeInitMarkup(false, 'sky', false);
+    expect(fullMarkup).toContain('min-height:100%');
+    expect(fullMarkup).toContain('background-color:var(--bg-app,#f7f8fa)');
+    expect(fullMarkup).toContain('color:var(--text-primary,#171a23)');
+
+    const widgetMarkup = buildPluginThemeInitMarkup(false, 'sky', true);
+    expect(widgetMarkup).toContain('background-color:var(--bg-card,#ffffff)!important');
+    expect(widgetMarkup).toContain('background:var(--border-strong,#d0d5dd)');
+  });
 });
