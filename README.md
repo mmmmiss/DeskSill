@@ -30,13 +30,13 @@
 
 > **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
 
-| 你的电脑 | 推荐下载版本 | 说明 |
-| :--- | :--- | :--- |
-| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.3.0-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-win-x64.zip)** | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
-| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.3.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-portable.exe)** | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
-| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.3.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-Setup.exe)** | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
-| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.3.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.dmg)** | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.zip)） |
-| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.3.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.dmg)** | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.zip)） |
+| 你的电脑 | 推荐下载版本 | 体积 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.3.0-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-win-x64.zip)） | 241 MB | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
+| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.3.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-portable.exe)） | 208 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
+| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.3.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-Setup.exe)） | 304 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
+| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.3.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.dmg)） | 230 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.zip)） |
+| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.3.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.dmg)） | 235 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.zip)） |
 
 > ✨ **从 `v1.3.0` 起支持应用内一键在线更新**（覆盖 Windows 便携/安装/ZIP 与 macOS，支持 SHA256 校验与国内镜像兜底，原地升级 **100% 保留本地数据**）。老版本（v1.1 / v1.2）升级到 v1.3.0 只需覆盖下载这一次，后续版本点一下即可自动更新！
 >
