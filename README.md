@@ -99,6 +99,10 @@
 - 把 AI 生成的代码 **直接粘贴回 DeskSill，点击安装，立刻就能用**！全程零编译、无需装环境、不重启软件。
 - 内置 2 款官方示范插件：**🃏 艾宾浩斯记忆闪卡** & **💧 微习惯与喝水打卡**。
 
+> 🧩 **官方精选插件库已上线 → [mmmmiss/DeskSill-Plugins](https://github.com/mmmmiss/DeskSill-Plugins)**  
+> 首批 **6 款 100% 离线、原生适配 v1.3.0 Bento 首页卡片** 的精品插件，直接取用无需折腾：**⏳ 考试与目标倒数日** · **🌙 每日三问与复盘** · **📅 极简课表与日程** · **📖 生词本与听写默写** · **🎯 周目标与专注进度条** · **📌 桌面便签与灵感暂存**。  
+> 支持 **复制 `bundle.json` 粘贴秒装** 或 **国内加速下载 `.zip` 导入**（每个仅 5–8 KB），装完点击「放首页」即刻上桌！
+
 <div align="center">
   <img src="docs/assets/ai-agent-plugin-demo.png" alt="AI Agent 一键生成插件实测" width="92%" />
   <br />
