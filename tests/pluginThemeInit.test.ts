@@ -90,7 +90,7 @@ describe('plugin theme init injection', () => {
 });
 
 describe('seedExamplePluginsIfNeeded upgrades', () => {
-  it('upgrades legacy StudyDesk 1.0.0 and DeskSill 1.1.0 official examples to 1.1.1', () => {
+  it('upgrades legacy StudyDesk 1.0.0 and DeskSill 1.1.0/1.1.1 official examples to 2.0.0', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desksill-seed-'));
     try {
       const pluginsRoot = path.join(tmpDir, 'plugins');
@@ -119,7 +119,7 @@ describe('seedExamplePluginsIfNeeded upgrades', () => {
         JSON.stringify({
           id: 'daily-micro-habits',
           name: '微习惯与喝水',
-          version: '1.1.0',
+          version: '1.1.1',
           author: 'DeskSill Official',
           entry: 'index.html',
           widget: { defaultSpan: 6, defaultRows: 1 },
@@ -136,13 +136,19 @@ describe('seedExamplePluginsIfNeeded upgrades', () => {
           fs.readFileSync(path.join(pluginsRoot, id, 'manifest.json'), 'utf-8')
         );
         const html = fs.readFileSync(path.join(pluginsRoot, id, 'index.html'), 'utf-8');
-        expect(manifest.version).toBe('1.1.1');
+        expect(manifest.version).toBe('2.0.0');
         expect(manifest.author).toBe('DeskSill Official');
         expect(manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
         expect(html).toContain('html[data-desksill-mode="widget"]');
         expect(html).toContain('background: var(--bg-card, #ffffff) !important');
         expect(html).not.toContain('transition: all');
         expect(html).not.toContain('StudyDesk SDK');
+        expect(html).not.toMatch(/https?:\/\//i);
+        expect(html).not.toMatch(/\b(localStorage|sessionStorage)\b/);
+        // Verify embedded inline script syntax parses cleanly
+        const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+        expect(scriptMatch).not.toBeNull();
+        expect(() => new Function(scriptMatch![1])).not.toThrow();
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
