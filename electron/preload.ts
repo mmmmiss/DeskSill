@@ -113,6 +113,16 @@ const api = {
     importSounds: () => ipcRenderer.invoke('wallpapers:importSounds'),
     removeSound: (filename: string) => ipcRenderer.invoke('wallpapers:removeSound', filename),
   },
+  updater: {
+    getState: () => ipcRenderer.invoke('updater:getState'),
+    check: (options?: { manual?: boolean }) => ipcRenderer.invoke('updater:check', options),
+    download: (options?: { source?: string }) => ipcRenderer.invoke('updater:download', options),
+    cancelDownload: () => ipcRenderer.invoke('updater:cancelDownload'),
+    installAndRestart: () => ipcRenderer.invoke('updater:installAndRestart'),
+    skipVersion: (version: string | null) => ipcRenderer.invoke('updater:skipVersion', version),
+    openReleasePage: () => ipcRenderer.invoke('updater:openReleasePage'),
+    onStateChanged: (cb: (state: unknown) => void) => subscribe('updater:state-changed', cb),
+  },
 };
 
 contextBridge.exposeInMainWorld('workbenchAPI', api);

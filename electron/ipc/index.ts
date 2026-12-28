@@ -6,9 +6,11 @@ import { registerPomodoroIpc } from './pomodoro.ipc';
 import { registerSearchIpc } from './search.ipc';
 import { registerSystemIpc, type SystemIpcContext } from './system.ipc';
 import { registerTodoIpc } from './todo.ipc';
+import { registerUpdaterIpc } from './updater.ipc';
 import { registerWallpapersIpc } from './wallpapers.ipc';
+import type { UpdaterService } from '../services/updaterService';
 
-export function registerAllIpc(ctx: SystemIpcContext): void {
+export function registerAllIpc(ctx: SystemIpcContext, updater?: UpdaterService): void {
   registerSystemIpc(ctx);
   registerCheckinIpc();
   registerPomodoroIpc();
@@ -18,4 +20,7 @@ export function registerAllIpc(ctx: SystemIpcContext): void {
   registerSearchIpc();
   registerPluginsIpc(ctx);
   registerWallpapersIpc(ctx);
+  if (updater) {
+    registerUpdaterIpc(updater);
+  }
 }

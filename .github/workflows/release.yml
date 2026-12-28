@@ -89,11 +89,42 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
+      - name: Generate SHA256SUMS.txt & latest.json
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REPO_NAME: ${{ github.repository }}
         run: |
           cd artifacts
           sha256sum DeskSill-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const tag = process.env.TAG_NAME || "";
+            const version = tag.replace(/^v/i, "");
+            const repo = process.env.REPO_NAME || "mmmmiss/DeskSill";
+            const files = fs.readdirSync(".").filter((f) => f.startsWith("DeskSill-"));
+            const assets = files.map((name) => {
+              const buf = fs.readFileSync(name);
+              const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+              return {
+                name,
+                size: buf.length,
+                sha256,
+                downloadUrl: `https://github.com/${repo}/releases/download/${tag}/${name}`,
+              };
+            });
+            const manifest = {
+              version,
+              tag,
+              publishedAt: new Date().toISOString(),
+              releaseUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+              releaseNotes: "",
+              assets,
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
+          '
+          cat latest.json
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

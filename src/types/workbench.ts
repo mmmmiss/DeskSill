@@ -15,7 +15,92 @@ export type ModuleId =
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export type AccentPreset = 'indigo' | 'emerald' | 'sky' | 'amber' | 'rose' | 'violet';
+export type AccentPreset = 'sky' | 'indigo' | 'emerald';
+
+export type BuiltinDashboardCardId =
+  | 'builtin:todos'
+  | 'builtin:pomodoro'
+  | 'builtin:notes'
+  | 'builtin:diagrams'
+  | 'builtin:heatmap';
+
+export type DashboardCardId = BuiltinDashboardCardId | `plugin:${string}`;
+
+export interface DashboardCardConfig {
+  id: DashboardCardId;
+  visible: boolean;
+  span: 6 | 12;
+  rows: 1 | 2;
+}
+
+export interface DashboardSettings {
+  showKpi: boolean;
+  cards: DashboardCardConfig[];
+}
+
+export type UpdateDownloadSource = 'auto' | 'direct' | 'mirror';
+
+export type UpdateInstallKind =
+  | 'win-portable'
+  | 'win-setup'
+  | 'win-zip'
+  | 'mac-arm64'
+  | 'mac-x64'
+  | 'unsupported';
+
+export interface UpdateSettings {
+  autoCheck: boolean;
+  skippedVersion: string | null;
+  lastCheckedAt: string | null;
+  downloadSource: UpdateDownloadSource;
+}
+
+export interface UpdateReleaseAsset {
+  name: string;
+  size: number;
+  downloadUrl: string;
+  sha256?: string | null;
+}
+
+export interface UpdateReleaseInfo {
+  version: string;
+  tag: string;
+  publishedAt: string;
+  releaseUrl: string;
+  releaseNotes: string;
+  asset: UpdateReleaseAsset;
+  installKind: UpdateInstallKind;
+}
+
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error';
+
+export interface UpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  installKind: UpdateInstallKind;
+  isPackaged: boolean;
+  release: UpdateReleaseInfo | null;
+  progress: {
+    percent: number;
+    transferredBytes: number;
+    totalBytes: number;
+    bytesPerSecond: number;
+    sourceLabel: string;
+  } | null;
+  downloadedFilePath: string | null;
+  error: string | null;
+  lastCheckedAt: string | null;
+  skippedVersion: string | null;
+}
 
 export type AmbientSoundType =
   | 'auto'
@@ -82,6 +167,12 @@ export type PluginPermission =
   | 'checkin:read'
   | 'navigate';
 
+export interface PluginWidgetConfig {
+  entry?: string;
+  defaultSpan?: 6 | 12;
+  defaultRows?: 1 | 2;
+}
+
 export interface PluginManifest {
   id: string;
   name: string;
@@ -90,6 +181,7 @@ export interface PluginManifest {
   author?: string;
   icon?: string;
   entry?: string;
+  widget?: PluginWidgetConfig;
   permissions: PluginPermission[];
 }
 
@@ -98,6 +190,7 @@ export interface InstalledPlugin {
   enabled: boolean;
   dirPath: string;
   entryUrl: string;
+  widgetEntryUrl?: string;
   isExample?: boolean;
   error?: string;
 }
@@ -140,6 +233,8 @@ export interface AppConfig {
   enabledModules: BuiltinToggleableModuleId[];
   disabledPlugins: string[];
   focusScreen: FocusScreenSettings;
+  dashboard: DashboardSettings;
+  updates: UpdateSettings;
 }
 
 export interface CheckinRecord {
@@ -551,6 +646,16 @@ export interface WorkbenchAPI {
     importSound: () => Promise<{ canceled?: boolean; sound?: CustomAudioItem; error?: string }>;
     importSounds: () => Promise<{ canceled?: boolean; sounds?: CustomAudioItem[]; error?: string }>;
     removeSound: (filename: string) => Promise<void>;
+  };
+  updater: {
+    getState: () => Promise<UpdateState>;
+    check: (options?: { manual?: boolean }) => Promise<UpdateState>;
+    download: (options?: { source?: UpdateDownloadSource }) => Promise<UpdateState>;
+    cancelDownload: () => Promise<UpdateState>;
+    installAndRestart: () => Promise<{ ok: boolean; revealedPath?: string; message?: string }>;
+    skipVersion: (version: string | null) => Promise<UpdateState>;
+    openReleasePage: () => Promise<void>;
+    onStateChanged: (cb: (state: UpdateState) => void) => () => void;
   };
 }
 

@@ -178,6 +178,13 @@ describe('usePomodoroStore auto-DND lifecycle', () => {
           overlayDim: 0.05,
           dndAutoOnFocus: true,
         },
+        dashboard: { showKpi: true, cards: [] },
+        updates: {
+          autoCheck: true,
+          skippedVersion: null,
+          lastCheckedAt: null,
+          downloadSource: 'auto',
+        },
       },
       dndStatus: { enabled: false, supported: true, platform: 'win32', mutedApps: [] },
       dndAutoActivated: false,

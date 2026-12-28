@@ -56,6 +56,40 @@ describe('plugin manifest validation', () => {
     expect(
       validateManifest({ id: 'ok-id', name: 'Bad Entry', entry: '../secret.html' }).ok
     ).toBe(false);
+    expect(
+      validateManifest({
+        id: 'ok-id',
+        name: 'Bad Widget Entry',
+        widget: { entry: '../evil.html' },
+      }).ok
+    ).toBe(false);
+  });
+
+  it('accepts optional widget config while remaining compatible with legacy manifests', () => {
+    const withWidget = validateManifest({
+      id: 'with-widget',
+      name: '带小组件插件',
+      widget: { entry: 'widget.html', defaultSpan: 12, defaultRows: 2 },
+      permissions: ['storage'],
+    });
+    expect(withWidget.ok).toBe(true);
+    if (withWidget.ok) {
+      expect(withWidget.manifest.widget).toEqual({
+        entry: 'widget.html',
+        defaultSpan: 12,
+        defaultRows: 2,
+      });
+    }
+
+    const legacy = validateManifest({
+      id: 'legacy-plugin',
+      name: '旧版插件',
+      permissions: ['storage'],
+    });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      expect(legacy.manifest.widget).toBeUndefined();
+    }
   });
 });
 
@@ -68,6 +102,7 @@ describe('AI Agent prompt builder & parser', () => {
     });
     expect(prompt).toContain('做一个番茄复习卡片');
     expect(prompt).toContain('window.DeskSill.storage.get');
+    expect(prompt).toContain('data-desksill-mode="widget"');
     expect(prompt).not.toContain('window.DeskSill.notes.create');
   });
 
@@ -160,5 +195,37 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     uninstallPlugin(ws, 'daily-micro-habits');
     seedExamplePluginsIfNeeded(ws);
     expect(listInstalledPlugins(ws, []).some((p) => p.manifest.id === 'daily-micro-habits')).toBe(false);
+  });
+
+  it('auto-upgrades unmodified official v1.0.0 examples to v1.1.0 without wiping KV data', async () => {
+    const ws = makeTempDir();
+    await initDatabase(ws);
+    const markerDir = path.join(ws, 'plugins');
+    const oldDir = path.join(markerDir, 'ebbinghaus-flashcards');
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(markerDir, '.examples-seeded'), '2026-01-01T00:00:00.000Z');
+    fs.writeFileSync(
+      path.join(oldDir, 'manifest.json'),
+      JSON.stringify({
+        id: 'ebbinghaus-flashcards',
+        name: '艾宾浩斯闪卡',
+        version: '1.0.0',
+        description: 'old',
+        author: 'DeskSill Official',
+        icon: '🃏',
+        entry: 'index.html',
+        permissions: ['storage', 'toast', 'theme', 'navigate'],
+      })
+    );
+    fs.writeFileSync(path.join(oldDir, 'index.html'), '<html><body>old</body></html>');
+    pluginKvSet('ebbinghaus-flashcards', 'cards', [{ id: 'keep-me' }]);
+
+    seedExamplePluginsIfNeeded(ws);
+    const upgraded = listInstalledPlugins(ws, []).find(
+      (p) => p.manifest.id === 'ebbinghaus-flashcards'
+    );
+    expect(upgraded?.manifest.version).toBe('1.1.0');
+    expect(upgraded?.manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
+    expect(pluginKvGet('ebbinghaus-flashcards', 'cards')).toEqual([{ id: 'keep-me' }]);
   });
 });

@@ -91,11 +91,24 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
     }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     @media (max-width: 640px) { .stats, .form-grid { grid-template-columns: 1fr; } }
+    html[data-desksill-mode="widget"] body { padding: 0; }
+    html[data-desksill-mode="widget"] .wrap { max-width: none; gap: 8px; }
+    html[data-desksill-mode="widget"] .fc-header,
+    html[data-desksill-mode="widget"] .stats,
+    html[data-desksill-mode="widget"] #addBox,
+    html[data-desksill-mode="widget"] .fc-all-card,
+    html[data-desksill-mode="widget"] .fc-review-head { display: none !important; }
+    html[data-desksill-mode="widget"] .fc-review-card { border: none; padding: 0; background: transparent; border-radius: 0; }
+    html[data-desksill-mode="widget"] .flash-stage { min-height: 112px; padding: 14px; border-radius: 12px; }
+    html[data-desksill-mode="widget"] .flash-text { font-size: 14px; }
+    html[data-desksill-mode="widget"] .pill { margin-bottom: 6px; font-size: 11px; }
+    html[data-desksill-mode="widget"] #rateBar { margin-top: 8px !important; gap: 6px; flex-wrap: nowrap; }
+    html[data-desksill-mode="widget"] #rateBar .btn { flex: 1; padding: 6px 8px; font-size: 12px; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="row">
+    <div class="row fc-header">
       <div>
         <h2 style="font-size:18px;font-weight:700;">🃏 艾宾浩斯记忆闪卡</h2>
         <div class="muted">按遗忘曲线自动排期复习（1 / 2 / 4 / 7 / 15 天） · 数据自动本地保存</div>
@@ -125,8 +138,8 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
       </div>
     </div>
 
-    <div class="card">
-      <div class="row" style="margin-bottom:12px;">
+    <div class="card fc-review-card">
+      <div class="row fc-review-head" style="margin-bottom:12px;">
         <span style="font-weight:600;font-size:14px;">今日复习区</span>
         <span class="muted" id="reviewHint">点击卡片翻转查看答案</span>
       </div>
@@ -140,7 +153,7 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
       </div>
     </div>
 
-    <div class="card">
+    <div class="card fc-all-card">
       <div class="row" style="margin-bottom:10px;">
         <span style="font-weight:600;font-size:14px;">全部卡片</span>
         <span class="muted" id="listCount"></span>
@@ -351,18 +364,40 @@ const MICRO_HABITS_HTML = `<!DOCTYPE html>
       font-size: 13px; outline: none;
     }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+    html[data-desksill-mode="widget"] body { padding: 0; }
+    html[data-desksill-mode="widget"] .wrap { max-width: none; gap: 8px; }
+    html[data-desksill-mode="widget"] .mh-header,
+    html[data-desksill-mode="widget"] .mh-trend-card,
+    html[data-desksill-mode="widget"] .mh-add-row,
+    html[data-desksill-mode="widget"] .mh-habit-head,
+    html[data-desksill-mode="widget"] .mh-water-title,
+    html[data-desksill-mode="widget"] .mh-del-btn { display: none !important; }
+    html[data-desksill-mode="widget"] .grid { grid-template-columns: 1fr; gap: 8px; }
+    html[data-desksill-mode="widget"] .card { border: none; padding: 0; background: transparent; border-radius: 0; }
+    html[data-desksill-mode="widget"] .mh-water-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px !important; border-radius: 12px !important;
+      background: var(--bg-elevated, #f2f4f7) !important; text-align: left !important;
+    }
+    html[data-desksill-mode="widget"] .water-ring {
+      width: auto; height: auto; margin: 0; background: none; flex-direction: row; gap: 6px;
+    }
+    html[data-desksill-mode="widget"] .water-ring::before { display: none; }
+    html[data-desksill-mode="widget"] #waterCount { font-size: 16px !important; color: var(--accent, #0284c7); }
+    html[data-desksill-mode="widget"] .mh-water-card .btn { padding: 5px 10px; font-size: 12px; }
+    html[data-desksill-mode="widget"] .habit-item { padding: 7px 10px; margin-bottom: 6px; border-radius: 10px; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div>
+    <div class="mh-header">
       <h2 style="font-size:18px;font-weight:700;">💧 微习惯与喝水打卡</h2>
       <div class="muted">展示如何通过 DeskSill SDK 保存本地数据并跨模块写入「待办清单」</div>
     </div>
 
     <div class="grid">
-      <div class="card" style="text-align:center;">
-        <div style="font-weight:600;font-size:14px;">今日饮水进度</div>
+      <div class="card mh-water-card" style="text-align:center;">
+        <div class="mh-water-title" style="font-weight:600;font-size:14px;">今日饮水进度</div>
         <div class="water-ring" id="waterRing">
           <div style="font-size:28px;font-weight:700;" id="waterCount">0 / 8</div>
           <div class="muted">杯 (每杯 ~250ml)</div>
@@ -374,19 +409,19 @@ const MICRO_HABITS_HTML = `<!DOCTYPE html>
       </div>
 
       <div class="card">
-        <div class="row" style="margin-bottom:10px;">
+        <div class="row mh-habit-head" style="margin-bottom:10px;">
           <span style="font-weight:600;font-size:14px;">今日微习惯</span>
           <button class="btn" style="padding:5px 10px;font-size:12px;" id="btnPushTodos">同步未完成到待办</button>
         </div>
         <div id="habitList"></div>
-        <div class="row" style="margin-top:10px;">
+        <div class="row mh-add-row" style="margin-top:10px;">
           <input id="inpHabit" placeholder="添加新微习惯（如：晚间拉伸 10 分钟）" />
           <button class="btn btn-primary" id="btnAddHabit">添加</button>
         </div>
       </div>
     </div>
 
-    <div class="card">
+    <div class="card mh-trend-card">
       <div class="row">
         <span style="font-weight:600;font-size:14px;">近 7 天喝水趋势</span>
         <span class="muted">每日目标 8 杯</span>
@@ -434,7 +469,7 @@ const MICRO_HABITS_HTML = `<!DOCTYPE html>
       const listEl = document.getElementById('habitList');
       listEl.innerHTML = state.habits.map(h => {
         const done = (h.doneDates || []).includes(tk);
-        return '<div class="habit-item"><div style="display:flex;align-items:center;gap:10px;min-width:0;"><button class="check ' + (done ? 'done' : '') + '" data-toggle="' + escapeHtml(h.id) + '">' + (done ? '✓' : '') + '</button><span style="font-size:13px;' + (done ? 'text-decoration:line-through;opacity:.55;' : '') + '">' + escapeHtml(h.title) + '</span></div><button class="btn" style="padding:3px 8px;font-size:11px;opacity:.7;" data-del="' + escapeHtml(h.id) + '">删</button></div>';
+        return '<div class="habit-item"><div style="display:flex;align-items:center;gap:10px;min-width:0;"><button class="check ' + (done ? 'done' : '') + '" data-toggle="' + escapeHtml(h.id) + '">' + (done ? '✓' : '') + '</button><span style="font-size:13px;' + (done ? 'text-decoration:line-through;opacity:.55;' : '') + '">' + escapeHtml(h.title) + '</span></div><button class="btn mh-del-btn" style="padding:3px 8px;font-size:11px;opacity:.7;" data-del="' + escapeHtml(h.id) + '">删</button></div>';
       }).join('');
 
       listEl.querySelectorAll('[data-toggle]').forEach(btn => {
@@ -522,11 +557,12 @@ export const BUILTIN_EXAMPLE_PLUGINS: PluginBundlePayload[] = [
     manifest: {
       id: 'ebbinghaus-flashcards',
       name: '艾宾浩斯闪卡',
-      version: '1.0.0',
+      version: '1.1.0',
       description: '基于遗忘曲线自动排期的本地记忆卡片插件，零网络依赖',
       author: 'DeskSill Official',
       icon: '🃏',
       entry: 'index.html',
+      widget: { defaultSpan: 6, defaultRows: 1 },
       permissions: ['storage', 'toast', 'theme', 'navigate'],
     } satisfies PluginManifest,
     files: {
@@ -537,11 +573,12 @@ export const BUILTIN_EXAMPLE_PLUGINS: PluginBundlePayload[] = [
     manifest: {
       id: 'daily-micro-habits',
       name: '微习惯与喝水',
-      version: '1.0.0',
+      version: '1.1.0',
       description: '今日饮水圆环、微习惯打卡与一键同步未完成项到工作台待办',
       author: 'DeskSill Official',
       icon: '💧',
       entry: 'index.html',
+      widget: { defaultSpan: 6, defaultRows: 1 },
       permissions: ['storage', 'toast', 'theme', 'todos:write'],
     } satisfies PluginManifest,
     files: {
@@ -572,13 +609,33 @@ export function seedExamplePluginsIfNeeded(workspacePath: string): void {
   const pluginsRoot = path.join(workspacePath, 'plugins');
   fs.mkdirSync(pluginsRoot, { recursive: true });
   const marker = path.join(pluginsRoot, '.examples-seeded');
-  if (fs.existsSync(marker)) return;
+  const firstRun = !fs.existsSync(marker);
 
   for (const example of BUILTIN_EXAMPLE_PLUGINS) {
     const targetDir = path.join(pluginsRoot, example.manifest.id);
-    if (!fs.existsSync(targetDir)) {
+    if (firstRun && !fs.existsSync(targetDir)) {
       writePluginBundleToDisk(workspacePath, example);
+      continue;
+    }
+    // Seamlessly upgrade unmodified official v1.0.0 examples to v1.1.0 (adds widget mode; keeps KV data)
+    const manifestPath = path.join(targetDir, 'manifest.json');
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Partial<PluginManifest>;
+        if (
+          existing.author === 'DeskSill Official' &&
+          (!existing.version || existing.version === '1.0.0') &&
+          !existing.widget
+        ) {
+          writePluginBundleToDisk(workspacePath, example);
+        }
+      } catch {
+        // leave user-modified files untouched
+      }
     }
   }
-  fs.writeFileSync(marker, new Date().toISOString(), 'utf-8');
+
+  if (firstRun) {
+    fs.writeFileSync(marker, new Date().toISOString(), 'utf-8');
+  }
 }

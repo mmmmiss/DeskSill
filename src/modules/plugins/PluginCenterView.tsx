@@ -7,6 +7,8 @@ import {
   FolderOpen,
   FolderPlus,
   Layers,
+  Pin,
+  PinOff,
   Puzzle,
   RefreshCw,
   RotateCcw,
@@ -27,6 +29,7 @@ export const PluginCenterView: React.FC = () => {
   const toggleBuiltinModule = useAppStore((s) => s.toggleBuiltinModule);
   const moveBuiltinModule = useAppStore((s) => s.moveBuiltinModule);
   const resetBuiltinModules = useAppStore((s) => s.resetBuiltinModules);
+  const togglePluginOnDashboard = useAppStore((s) => s.togglePluginOnDashboard);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const pushToast = useAppStore((s) => s.pushToast);
 
@@ -387,15 +390,33 @@ export const PluginCenterView: React.FC = () => {
                           <Trash2 className="w-3.5 h-3.5" /> 卸载
                         </button>
                       </div>
-                      {p.enabled && !p.error && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveModule(`plugin:${p.manifest.id}`)}
-                          className="wb-btn-primary text-xs py-1 px-3"
-                        >
-                          打开 <ExternalLink className="w-3 h-3" />
-                        </button>
-                      )}
+                      {p.enabled && !p.error && (() => {
+                        const pinned = Boolean(
+                          config?.dashboard?.cards?.some(
+                            (c) => c.id === `plugin:${p.manifest.id}` && c.visible
+                          )
+                        );
+                        return (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => togglePluginOnDashboard(p.manifest.id)}
+                              title={pinned ? '从首页取消固定' : '固定到工作台首页'}
+                              className={`text-xs py-1 px-2 ${pinned ? 'wb-btn-outline border-primary/40 bg-primary-soft text-primary' : 'wb-btn-ghost'}`}
+                            >
+                              {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                              {pinned ? '已在首页' : '放首页'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setActiveModule(`plugin:${p.manifest.id}`)}
+                              className="wb-btn-primary text-xs py-1 px-3"
+                            >
+                              打开 <ExternalLink className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}

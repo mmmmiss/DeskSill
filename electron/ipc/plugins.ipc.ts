@@ -94,8 +94,21 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
   ipcMain.handle('plugins:uninstall', (_e, pluginId: string) => {
     uninstallPlugin(ctx.getWorkspacePath(), pluginId);
     const cfg = loadConfig();
-    if (cfg.disabledPlugins.includes(pluginId)) {
-      updateConfig({ disabledPlugins: cfg.disabledPlugins.filter((id) => id !== pluginId) });
+    const dashId = `plugin:${pluginId}`;
+    const hasDisabled = cfg.disabledPlugins.includes(pluginId);
+    const hasDashCard = cfg.dashboard.cards.some((c) => c.id === dashId);
+    if (hasDisabled || hasDashCard) {
+      updateConfig({
+        disabledPlugins: hasDisabled
+          ? cfg.disabledPlugins.filter((id) => id !== pluginId)
+          : cfg.disabledPlugins,
+        dashboard: hasDashCard
+          ? {
+              ...cfg.dashboard,
+              cards: cfg.dashboard.cards.filter((c) => c.id !== dashId),
+            }
+          : cfg.dashboard,
+      });
     }
   });
 

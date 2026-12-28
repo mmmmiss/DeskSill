@@ -7,11 +7,15 @@ import type {
   BuiltinToggleableModuleId,
   CustomAudioItem,
   CustomWallpaper,
+  DashboardCardConfig,
+  DashboardSettings,
   DndStatus,
   InstalledPlugin,
   ModuleId,
   PendingNavigation,
   ThemeMode,
+  UpdateDownloadSource,
+  UpdateState,
 } from '../types/workbench';
 import { useFocusMusicStore } from './useFocusMusicStore';
 
@@ -41,6 +45,8 @@ interface AppState {
   customSounds: CustomAudioItem[];
   plugins: InstalledPlugin[];
   toasts: ToastMessage[];
+  updateState: UpdateState | null;
+  updateModalOpen: boolean;
 
   init: () => Promise<void>;
   setActiveModule: (module: ModuleId) => void;
@@ -65,9 +71,30 @@ interface AppState {
   toggleBuiltinModule: (id: BuiltinToggleableModuleId, enabled: boolean) => Promise<void>;
   moveBuiltinModule: (id: BuiltinToggleableModuleId, direction: 'up' | 'down') => Promise<void>;
   resetBuiltinModules: () => Promise<void>;
+  updateDashboard: (patch: Partial<DashboardSettings>) => Promise<void>;
+  togglePluginOnDashboard: (pluginId: string, pinned?: boolean) => Promise<void>;
+  resetDashboardLayout: () => Promise<void>;
   pushToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
   dismissToast: (id: string) => void;
+  setUpdateModalOpen: (open: boolean) => void;
+  checkForUpdates: (manual?: boolean) => Promise<void>;
+  downloadUpdate: (options?: { source?: UpdateDownloadSource }) => Promise<void>;
+  cancelUpdateDownload: () => Promise<void>;
+  installDownloadedUpdate: () => Promise<void>;
+  skipUpdateVersion: (version: string | null) => Promise<void>;
+  openUpdateReleasePage: () => Promise<void>;
 }
+
+const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
+  showKpi: true,
+  cards: [
+    { id: 'builtin:todos', visible: true, span: 6, rows: 2 },
+    { id: 'builtin:pomodoro', visible: true, span: 6, rows: 1 },
+    { id: 'builtin:notes', visible: true, span: 6, rows: 1 },
+    { id: 'builtin:diagrams', visible: true, span: 6, rows: 1 },
+    { id: 'builtin:heatmap', visible: true, span: 12, rows: 1 },
+  ],
+};
 
 let ipcUnsubs: Array<() => void> = [];
 
@@ -114,13 +141,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   customSounds: [],
   plugins: [],
   toasts: [],
+  updateState: null,
+  updateModalOpen: false,
 
   init: async () => {
     try {
       const cfg = await window.workbenchAPI.system.getConfig();
       const effective = resolveEffectiveTheme(cfg.theme);
       applyThemeToDom(effective, cfg.accentColor || 'sky');
-      const [floatOpen, focusOpen, plugins, isMax, wps, snds, dnd] = await Promise.all([
+      const [floatOpen, focusOpen, plugins, isMax, wps, snds, dnd, updState] = await Promise.all([
         window.workbenchAPI.system.isFloatingTimerOpen(),
         window.workbenchAPI.system.isFocusScreenOpen(),
         window.workbenchAPI.plugins.list(),
@@ -139,6 +168,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             platform: 'win32',
             mutedApps: [],
           }),
+        window.workbenchAPI.updater?.getState?.().catch(() => null) ?? Promise.resolve(null),
       ]);
       for (const unsub of ipcUnsubs) {
         try {
@@ -191,6 +221,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           set({ windowMaximized: maximized });
         })
       );
+      register(
+        window.workbenchAPI.updater?.onStateChanged?.((nextUpdateState) => {
+          set({ updateState: nextUpdateState });
+        })
+      );
       set({
         config: cfg,
         effectiveTheme: effective,
@@ -202,6 +237,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         customWallpapers: wps || [],
         customSounds: snds || [],
         plugins,
+        updateState: updState,
         initialized: true,
       });
       useFocusMusicStore.getState().hydrateFromConfig(cfg.focusScreen);
@@ -389,6 +425,65 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ config: updated });
   },
 
+  updateDashboard: async (patch) => {
+    const cfg = get().config;
+    if (!cfg) return;
+    const current: DashboardSettings = cfg.dashboard || {
+      showKpi: DEFAULT_DASHBOARD_SETTINGS.showKpi,
+      cards: DEFAULT_DASHBOARD_SETTINGS.cards.map((c) => ({ ...c })),
+    };
+    const next: DashboardSettings = {
+      showKpi: patch.showKpi !== undefined ? patch.showKpi : current.showKpi,
+      cards: patch.cards !== undefined ? patch.cards : current.cards,
+    };
+    set({ config: { ...cfg, dashboard: next } });
+    const updated = await window.workbenchAPI.system.updateConfig({ dashboard: next });
+    set({ config: updated });
+  },
+
+  togglePluginOnDashboard: async (pluginId, pinned) => {
+    const cfg = get().config;
+    if (!cfg) return;
+    const targetId = `plugin:${pluginId}` as const;
+    const plugin = get().plugins.find((p) => p.manifest.id === pluginId);
+    const current: DashboardSettings = cfg.dashboard || {
+      showKpi: DEFAULT_DASHBOARD_SETTINGS.showKpi,
+      cards: DEFAULT_DASHBOARD_SETTINGS.cards.map((c) => ({ ...c })),
+    };
+    const existing = current.cards.find((c) => c.id === targetId);
+    const nextVisible = pinned !== undefined ? pinned : !(existing?.visible ?? false);
+    let nextCards: DashboardCardConfig[];
+    if (existing) {
+      nextCards = current.cards.map((c) =>
+        c.id === targetId ? { ...c, visible: nextVisible } : c
+      );
+    } else {
+      nextCards = [
+        ...current.cards,
+        {
+          id: targetId,
+          visible: nextVisible,
+          span: plugin?.manifest.widget?.defaultSpan ?? 6,
+          rows: plugin?.manifest.widget?.defaultRows ?? 1,
+        },
+      ];
+    }
+    await get().updateDashboard({ cards: nextCards });
+    const name = plugin?.manifest.name || pluginId;
+    get().pushToast(
+      nextVisible ? `已将「${name}」放到工作台首页` : `已从首页移除「${name}」（不会卸载插件）`,
+      nextVisible ? 'success' : 'info'
+    );
+  },
+
+  resetDashboardLayout: async () => {
+    await get().updateDashboard({
+      showKpi: DEFAULT_DASHBOARD_SETTINGS.showKpi,
+      cards: DEFAULT_DASHBOARD_SETTINGS.cards.map((c) => ({ ...c })),
+    });
+    get().pushToast('已恢复默认首页布局', 'success');
+  },
+
   pushToast: (text, kind = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, kind }] }));
@@ -398,4 +493,101 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
+
+  checkForUpdates: async (manual = false) => {
+    const api = window.workbenchAPI?.updater;
+    if (!api) return;
+    const next = await api.check({ manual });
+    set({ updateState: next });
+    if (manual) {
+      if (next.status === 'up-to-date') {
+        get().pushToast(`当前已是最新版本 DeskSill v${next.currentVersion}`, 'success');
+      } else if (next.status === 'available' || next.status === 'ready') {
+        set({ updateModalOpen: true });
+      } else if (next.status === 'error' && next.error) {
+        get().pushToast(next.error, 'error');
+      }
+    }
+    const cfg = get().config;
+    if (cfg && next.lastCheckedAt) {
+      set({
+        config: {
+          ...cfg,
+          updates: {
+            ...cfg.updates,
+            lastCheckedAt: next.lastCheckedAt,
+          },
+        },
+      });
+    }
+  },
+
+  downloadUpdate: async (options) => {
+    const api = window.workbenchAPI?.updater;
+    if (!api) return;
+    const next = await api.download(options);
+    set({ updateState: next });
+    if (options?.source) {
+      const cfg = get().config;
+      if (cfg) {
+        set({
+          config: {
+            ...cfg,
+            updates: {
+              ...cfg.updates,
+              downloadSource: options.source,
+            },
+          },
+        });
+      }
+    }
+  },
+
+  cancelUpdateDownload: async () => {
+    const api = window.workbenchAPI?.updater;
+    if (!api) return;
+    const next = await api.cancelDownload();
+    set({ updateState: next });
+  },
+
+  installDownloadedUpdate: async () => {
+    const api = window.workbenchAPI?.updater;
+    if (!api) return;
+    const res = await api.installAndRestart();
+    if (!res.ok && res.message) {
+      get().pushToast(res.message, 'info');
+    }
+  },
+
+  skipUpdateVersion: async (version) => {
+    const api = window.workbenchAPI?.updater;
+    if (!api) return;
+    const next = await api.skipVersion(version);
+    set({ updateState: next });
+    const cfg = get().config;
+    if (cfg) {
+      set({
+        config: {
+          ...cfg,
+          updates: {
+            ...cfg.updates,
+            skippedVersion: next.skippedVersion,
+          },
+        },
+      });
+    }
+    if (version) {
+      get().pushToast(`已跳过版本 v${version}，不会再自动提醒`, 'info');
+    } else {
+      get().pushToast('已取消跳过版本，可重新接收更新提醒', 'success');
+    }
+  },
+
+  openUpdateReleasePage: async () => {
+    const api = window.workbenchAPI?.updater;
+    if (!api) return;
+    await api.openReleasePage();
+  },
 }));

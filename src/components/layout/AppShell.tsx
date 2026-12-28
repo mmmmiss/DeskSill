@@ -48,6 +48,24 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const windowMaximized = useAppStore((s) => s.windowMaximized);
   const config = useAppStore((s) => s.config);
   const plugins = useAppStore((s) => s.plugins);
+  const updateState = useAppStore((s) => s.updateState);
+  const setUpdateModalOpen = useAppStore((s) => s.setUpdateModalOpen);
+
+  const hasUpdateBadge = Boolean(
+    updateState &&
+      (updateState.status === 'available' ||
+        updateState.status === 'downloading' ||
+        updateState.status === 'verifying' ||
+        updateState.status === 'ready')
+  );
+  const updateBadgeLabel =
+    updateState?.status === 'downloading'
+      ? `${updateState.progress?.percent ?? 0}%`
+      : updateState?.status === 'verifying'
+        ? '校验中'
+        : updateState?.status === 'ready'
+          ? '待重启'
+          : '有新版';
 
   const pomoStatus = usePomodoroStore((s) => s.status);
   const pomoMode = usePomodoroStore((s) => s.mode);
@@ -141,6 +159,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   >
                     {formatTimer(displaySec)}
                   </span>
+                )}
+                {!sidebarCollapsed && mod.id === 'settings' && hasUpdateBadge && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    title={`发现新版本 v${updateState?.release?.version ?? ''}，点击查看`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setUpdateModalOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setUpdateModalOpen(true);
+                      }
+                    }}
+                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full leading-none transition ${
+                      isStudyMode
+                        ? 'bg-white/25 text-white hover:bg-white/35'
+                        : 'bg-primary text-white hover:opacity-90'
+                    }`}
+                  >
+                    {updateBadgeLabel}
+                  </span>
+                )}
+                {sidebarCollapsed && mod.id === 'settings' && hasUpdateBadge && (
+                  <span
+                    aria-label="有新版本可用"
+                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
+                      isStudyMode ? 'bg-white' : 'bg-primary'
+                    }`}
+                  />
                 )}
               </button>
             );

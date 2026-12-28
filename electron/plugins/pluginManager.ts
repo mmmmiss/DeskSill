@@ -6,6 +6,7 @@ import type {
   PluginBundlePayload,
   PluginManifest,
   PluginPermission,
+  PluginWidgetConfig,
 } from '../../src/types/workbench';
 import { getDb } from '../db/database';
 import { resolveSafeSubPath } from '../workspace';
@@ -72,6 +73,34 @@ export function validateManifest(
     }
   }
 
+  let widget: PluginWidgetConfig | undefined;
+  if (obj.widget !== undefined) {
+    if (!obj.widget || typeof obj.widget !== 'object' || Array.isArray(obj.widget)) {
+      return { ok: false, error: 'widget 配置必须是一个 JSON 对象' };
+    }
+    const w = obj.widget as Record<string, unknown>;
+    let widgetEntry: string | undefined;
+    if (w.entry !== undefined) {
+      if (typeof w.entry !== 'string') {
+        return { ok: false, error: 'widget.entry 必须是相对 .html 文件路径' };
+      }
+      const cleaned = w.entry.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+      if (cleaned && (cleaned.includes('..') || !cleaned.toLowerCase().endsWith('.html'))) {
+        return { ok: false, error: 'widget.entry 必须是插件目录内的相对 .html 文件路径（不能包含 ..）' };
+      }
+      if (cleaned) widgetEntry = cleaned;
+    }
+    const defaultSpan: 6 | 12 | undefined =
+      w.defaultSpan === 12 ? 12 : w.defaultSpan === 6 ? 6 : undefined;
+    const defaultRows: 1 | 2 | undefined =
+      w.defaultRows === 2 ? 2 : w.defaultRows === 1 ? 1 : undefined;
+    widget = {
+      ...(widgetEntry ? { entry: widgetEntry } : {}),
+      ...(defaultSpan ? { defaultSpan } : {}),
+      ...(defaultRows ? { defaultRows } : {}),
+    };
+  }
+
   return {
     ok: true,
     manifest: {
@@ -82,6 +111,7 @@ export function validateManifest(
       author,
       icon,
       entry,
+      ...(widget ? { widget } : {}),
       permissions,
     },
   };
@@ -132,11 +162,24 @@ export function listInstalledPlugins(
       const m = valid.manifest;
       const entryFile = resolveSafeSubPath(dirPath, m.entry || 'index.html');
       const hasEntry = fs.existsSync(entryFile);
+      const entryUrl = `workbench-plugin://${m.id}/${m.entry || 'index.html'}`;
+      let widgetEntryUrl = entryUrl;
+      if (m.widget?.entry) {
+        try {
+          const widgetFile = resolveSafeSubPath(dirPath, m.widget.entry);
+          if (fs.existsSync(widgetFile)) {
+            widgetEntryUrl = `workbench-plugin://${m.id}/${m.widget.entry}`;
+          }
+        } catch {
+          // fallback to entryUrl
+        }
+      }
       results.push({
         manifest: m,
         enabled: hasEntry && !disabledSet.has(m.id),
         dirPath,
-        entryUrl: `workbench-plugin://${m.id}/${m.entry || 'index.html'}`,
+        entryUrl,
+        widgetEntryUrl,
         isExample: EXAMPLE_IDS.has(m.id),
         error: hasEntry ? undefined : `缺少入口文件：${m.entry || 'index.html'}`,
       });

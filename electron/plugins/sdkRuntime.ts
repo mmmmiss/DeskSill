@@ -16,32 +16,25 @@ export const PLUGIN_ACCENT_TOKENS: Record<
     light: ['#059669', '#047857', '#ecfdf5'],
     dark: ['#10b981', '#34d399', 'rgba(16, 185, 129, 0.16)'],
   },
-  amber: {
-    light: ['#d97706', '#b45309', '#fffbeb'],
-    dark: ['#f59e0b', '#fbbf24', 'rgba(245, 158, 11, 0.16)'],
-  },
-  rose: {
-    light: ['#e11d48', '#be123c', '#fff1f2'],
-    dark: ['#f43f5e', '#fb7185', 'rgba(244, 63, 94, 0.16)'],
-  },
-  violet: {
-    light: ['#7c3aed', '#6d28d9', '#f5f3ff'],
-    dark: ['#8b5cf6', '#a78bfa', 'rgba(139, 92, 246, 0.16)'],
-  },
 };
 
 export function isPluginAccentPreset(value: unknown): value is AccentPreset {
   return typeof value === 'string' && value in PLUGIN_ACCENT_TOKENS;
 }
 
-export function buildPluginThemeInitMarkup(isDark: boolean, accent: AccentPreset): string {
+export function buildPluginThemeInitMarkup(
+  isDark: boolean,
+  accent: AccentPreset,
+  isWidget = false
+): string {
   const palette = PLUGIN_ACCENT_TOKENS[accent] || PLUGIN_ACCENT_TOKENS.sky;
   const [accentHex, accentHover, accentSoft] = isDark ? palette.dark : palette.light;
+  const cardBg = isDark ? '#181b25' : '#ffffff';
   const vars = isDark
     ? {
-        '--bg-app': '#0f1117',
+        '--bg-app': isWidget ? cardBg : '#0f1117',
         '--bg-sidebar': '#141720',
-        '--bg-card': '#181b25',
+        '--bg-card': cardBg,
         '--bg-elevated': '#202431',
         '--bg-hover': '#252a3a',
         '--border-subtle': '#262b3b',
@@ -57,9 +50,9 @@ export function buildPluginThemeInitMarkup(isDark: boolean, accent: AccentPreset
         '--danger': '#f87171',
       }
     : {
-        '--bg-app': '#f7f8fa',
+        '--bg-app': isWidget ? cardBg : '#f7f8fa',
         '--bg-sidebar': '#ffffff',
-        '--bg-card': '#ffffff',
+        '--bg-card': cardBg,
         '--bg-elevated': '#f2f4f7',
         '--bg-hover': '#eef1f6',
         '--border-subtle': '#e6e8ee',
@@ -79,20 +72,25 @@ export function buildPluginThemeInitMarkup(isDark: boolean, accent: AccentPreset
     .join('');
   const bg = vars['--bg-app'];
   const scheme = isDark ? 'dark' : 'light';
-  const darkScript = isDark
-    ? `<script>document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';</script>`
-    : `<script>document.documentElement.style.colorScheme='light';</script>`;
-  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}html,body{background-color:${bg};color:${vars['--text-primary']};}</style>${darkScript}`;
+  const modeVal = isWidget ? 'widget' : 'full';
+  const widgetCss = isWidget
+    ? `html,body{background-color:${cardBg}!important;margin:0;overflow-x:hidden;}::-webkit-scrollbar{width:5px;height:5px;}::-webkit-scrollbar-thumb{background:${vars['--border-strong']};border-radius:999px;}::-webkit-scrollbar-track{background:transparent;}`
+    : '';
+  const modeScript = isDark
+    ? `<script>document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';document.documentElement.dataset.desksillMode='${modeVal}';</script>`
+    : `<script>document.documentElement.style.colorScheme='light';document.documentElement.dataset.desksillMode='${modeVal}';</script>`;
+  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}html,body{background-color:${bg};color:${vars['--text-primary']};}${widgetCss}</style>${modeScript}`;
 }
 
 export function injectPluginHtmlHead(
   html: string,
   isDark: boolean,
-  accent: AccentPreset
+  accent: AccentPreset,
+  isWidget = false
 ): string {
   const parts: string[] = [];
   if (!html.includes('__desksill-init-theme')) {
-    parts.push(buildPluginThemeInitMarkup(isDark, accent));
+    parts.push(buildPluginThemeInitMarkup(isDark, accent, isWidget));
   }
   if (!html.includes('workbench-plugin://__sdk/sdk.js')) {
     parts.push('<script src="workbench-plugin://__sdk/sdk.js"></script>');
@@ -117,6 +115,12 @@ export function getPluginSdkScript(): string {
   var themeListeners = [];
   var currentTheme = { mode: 'light', accent: 'sky', vars: {} };
   var reqCounter = 1;
+  var pluginMode = 'full';
+  try {
+    var qs = new URLSearchParams(window.location.search);
+    if (qs.get('_m') === 'widget') pluginMode = 'widget';
+  } catch (e) {}
+  document.documentElement.dataset.desksillMode = pluginMode;
 
   function applyThemeVars(theme) {
     if (!theme || typeof theme !== 'object') return;
@@ -133,7 +137,11 @@ export function getPluginSdkScript(): string {
       var keys = Object.keys(theme.vars);
       for (var i = 0; i < keys.length; i++) {
         var k = keys[i];
+        if (pluginMode === 'widget' && k === '--bg-app') continue;
         root.style.setProperty(k, String(theme.vars[k]));
+      }
+      if (pluginMode === 'widget' && theme.vars['--bg-card']) {
+        root.style.setProperty('--bg-app', String(theme.vars['--bg-card']));
       }
     }
     for (var j = 0; j < themeListeners.length; j++) {
@@ -181,7 +189,9 @@ export function getPluginSdkScript(): string {
   });
 
   var sdk = {
-    sdkVersion: '1.0',
+    sdkVersion: '1.1',
+    mode: pluginMode,
+    isWidget: pluginMode === 'widget',
     theme: {
       get: function () { return currentTheme; },
       onChange: function (cb) {

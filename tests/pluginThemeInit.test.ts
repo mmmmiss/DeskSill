@@ -6,9 +6,13 @@ import {
 } from '../electron/plugins/sdkRuntime';
 
 describe('plugin theme init injection', () => {
-  it('validates known accent presets safely', () => {
+  it('validates only the 3 retained accent presets safely', () => {
     expect(isPluginAccentPreset('sky')).toBe(true);
     expect(isPluginAccentPreset('indigo')).toBe(true);
+    expect(isPluginAccentPreset('emerald')).toBe(true);
+    expect(isPluginAccentPreset('amber')).toBe(false);
+    expect(isPluginAccentPreset('rose')).toBe(false);
+    expect(isPluginAccentPreset('violet')).toBe(false);
     expect(isPluginAccentPreset('invalid')).toBe(false);
     expect(isPluginAccentPreset(null)).toBe(false);
   });
@@ -53,5 +57,19 @@ describe('plugin theme init injection', () => {
     const dedupOut = injectPluginHtmlHead(withSdk, true, 'sky');
     expect(dedupOut).toContain('id="__desksill-init-theme"');
     expect(dedupOut.match(/workbench-plugin:\/\/__sdk\/sdk\.js/g)).toHaveLength(1);
+  });
+
+  it('blends background seamlessly and marks widget mode when isWidget=true', () => {
+    const darkHtml = '<!doctype html><html><head><title>Widget</title></head><body>OK</body></html>';
+    const darkWidget = injectPluginHtmlHead(darkHtml, true, 'sky', true);
+    expect(darkWidget).toContain("--bg-app:#181b25;");
+    expect(darkWidget).toContain("dataset.desksillMode='widget'");
+    expect(darkWidget).toContain('overflow-x:hidden');
+    expect(darkWidget).toContain('workbench-plugin://__sdk/sdk.js');
+
+    const lightWidget = injectPluginHtmlHead(darkHtml, false, 'emerald', true);
+    expect(lightWidget).toContain("--bg-app:#ffffff;");
+    expect(lightWidget).toContain("dataset.desksillMode='widget'");
+    expect(lightWidget).not.toContain("classList.add('dark')");
   });
 });

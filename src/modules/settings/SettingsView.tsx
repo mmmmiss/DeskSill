@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Archive,
+  Download,
   FolderOpen,
   HardDrive,
   Keyboard,
@@ -8,14 +9,16 @@ import {
   Moon,
   Puzzle,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Sun,
 } from 'lucide-react';
+import { formatUpdateDate, getInstallKindLabel } from '../../components/common/UpdateModal';
 import { ACCENT_PRESETS } from '../../core/themes';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
 import { usePomodoroStore } from '../../store/usePomodoroStore';
-import type { ThemeMode } from '../../types/workbench';
+import type { ThemeMode, UpdateDownloadSource } from '../../types/workbench';
 
 export const SettingsView: React.FC = () => {
   const config = useAppStore((s) => s.config);
@@ -24,6 +27,10 @@ export const SettingsView: React.FC = () => {
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const updateConfig = useAppStore((s) => s.updateConfig);
   const pushToast = useAppStore((s) => s.pushToast);
+  const updateState = useAppStore((s) => s.updateState);
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
+  const setUpdateModalOpen = useAppStore((s) => s.setUpdateModalOpen);
+  const skipUpdateVersion = useAppStore((s) => s.skipUpdateVersion);
   const bumpAll = useDataStore((s) => s.bumpAll);
   const syncPomodoroSettings = usePomodoroStore((s) => s.syncSettings);
 
@@ -310,6 +317,176 @@ export const SettingsView: React.FC = () => {
           </div>
         </section>
 
+        {/* Software Update */}
+        <section className="wb-card p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-txt">
+              <Download className="w-4 h-4 text-primary" /> 软件更新
+            </div>
+            <span className="wb-badge bg-elevated border border-border text-txt-secondary">
+              {getInstallKindLabel(updateState?.installKind || 'unsupported')}
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-elevated border border-border flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-txt">
+                  DeskSill v{appInfo?.version || updateState?.currentVersion || '1.3.0'}
+                </span>
+                {updateState?.status === 'available' && updateState.release && (
+                  <span className="wb-badge bg-primary text-white">
+                    发现新版本 v{updateState.release.version}
+                  </span>
+                )}
+                {updateState?.status === 'downloading' && (
+                  <span className="wb-badge bg-primary-soft text-primary font-mono tabular-nums">
+                    正在下载 {updateState.progress?.percent ?? 0}%
+                  </span>
+                )}
+                {updateState?.status === 'verifying' && (
+                  <span className="wb-badge bg-primary-soft text-primary">校验文件中…</span>
+                )}
+                {updateState?.status === 'ready' && (
+                  <span className="wb-badge bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    已就绪待重启
+                  </span>
+                )}
+                {updateState?.status === 'up-to-date' && (
+                  <span className="wb-badge bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    已是最新
+                  </span>
+                )}
+              </div>
+              <div className="text-txt-muted">
+                上次检查：{formatUpdateDate(config.updates?.lastCheckedAt || updateState?.lastCheckedAt)} ·
+                <span className="inline-flex items-center gap-1 ml-1">
+                  <ShieldCheck className="w-3 h-3 text-primary" /> SHA256 校验 & 数据 100% 保留
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {updateState &&
+                (updateState.status === 'available' ||
+                  updateState.status === 'downloading' ||
+                  updateState.status === 'verifying' ||
+                  updateState.status === 'ready') && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen(true)}
+                    className="wb-btn-primary text-xs py-1.5"
+                  >
+                    查看更新详情
+                  </button>
+                )}
+              <button
+                type="button"
+                disabled={updateState?.status === 'checking' || updateState?.status === 'downloading'}
+                onClick={() => checkForUpdates(true)}
+                className="wb-btn-outline text-xs py-1.5"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${updateState?.status === 'checking' ? 'animate-spin' : ''}`}
+                />
+                {updateState?.status === 'checking' ? '正在检查…' : '立即检查更新'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div>
+              <div className="text-sm font-medium text-txt">自动静默检查更新</div>
+              <div className="text-xs text-txt-muted">
+                启动时与每 24 小时后台检查一次（6 小时冷却），断网完全静默不打扰
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={config.updates?.autoCheck ?? true}
+              onClick={() =>
+                updateConfig({
+                  updates: {
+                    ...(config.updates || {
+                      autoCheck: true,
+                      skippedVersion: null,
+                      lastCheckedAt: null,
+                      downloadSource: 'auto',
+                    }),
+                    autoCheck: !(config.updates?.autoCheck ?? true),
+                  },
+                })
+              }
+              className={`relative w-10 h-5.5 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 ${
+                (config.updates?.autoCheck ?? true) ? 'bg-primary' : 'bg-border-strong'
+              }`}
+              style={{ height: '22px' }}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full bg-white shadow transition-transform duration-200 ${
+                  (config.updates?.autoCheck ?? true) ? 'translate-x-[18px]' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border text-xs">
+            <div>
+              <div className="text-sm font-medium text-txt">更新下载线路</div>
+              <div className="text-xs text-txt-muted">默认优先 GitHub 直连，失败时自动切换国内加速镜像</div>
+            </div>
+            <div className="inline-flex p-0.5 rounded-xl bg-elevated border border-border">
+              {(
+                [
+                  { id: 'auto', label: '自动优选' },
+                  { id: 'direct', label: 'GitHub 直连' },
+                  { id: 'mirror', label: '国内加速镜像' },
+                ] as Array<{ id: UpdateDownloadSource; label: string }>
+              ).map((opt) => {
+                const active = (config.updates?.downloadSource || 'auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      updateConfig({
+                        updates: {
+                          ...(config.updates || {
+                            autoCheck: true,
+                            skippedVersion: null,
+                            lastCheckedAt: null,
+                            downloadSource: 'auto',
+                          }),
+                          downloadSource: opt.id,
+                        },
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                      active ? 'bg-primary text-white shadow-sm' : 'text-txt-secondary hover:text-txt'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {config.updates?.skippedVersion && (
+            <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-elevated/60 border border-border text-xs text-txt-secondary">
+              <span>已跳过版本 v{config.updates.skippedVersion}</span>
+              <button
+                type="button"
+                onClick={() => skipUpdateVersion(null)}
+                className="text-primary hover:underline font-medium"
+              >
+                取消忽略
+              </button>
+            </div>
+          )}
+        </section>
+
         {/* Shortcuts */}
         <section className="wb-card p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-txt">
@@ -337,7 +514,7 @@ export const SettingsView: React.FC = () => {
         </section>
 
         <div className="text-center text-xs text-txt-muted pb-4">
-          DeskSill v{appInfo?.version || '1.2.0'} · 100% 离线本地存储 · 模块化开源可插拔架构
+          DeskSill v{appInfo?.version || '1.3.0'} · 100% 离线本地存储 · 模块化开源可插拔架构
         </div>
       </div>
     </div>

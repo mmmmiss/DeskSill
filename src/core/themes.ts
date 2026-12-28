@@ -78,63 +78,6 @@ export const ACCENT_PRESETS: AccentPalette[] = [
       heatmap: ['#064e3b', '#047857', '#10b981', '#6ee7b7'],
     },
   },
-  {
-    id: 'amber',
-    label: '暮光琥珀',
-    swatch: '#d97706',
-    light: {
-      accent: '#d97706',
-      accentRgb: '217 119 6',
-      accentHover: '#b45309',
-      accentSoft: '#fffbeb',
-      heatmap: ['#fde68a', '#fbbf24', '#d97706', '#92400e'],
-    },
-    dark: {
-      accent: '#f59e0b',
-      accentRgb: '245 158 11',
-      accentHover: '#fbbf24',
-      accentSoft: 'rgba(245, 158, 11, 0.16)',
-      heatmap: ['#78350f', '#b45309', '#f59e0b', '#fcd34d'],
-    },
-  },
-  {
-    id: 'rose',
-    label: '山茶绯红',
-    swatch: '#e11d48',
-    light: {
-      accent: '#e11d48',
-      accentRgb: '225 29 72',
-      accentHover: '#be123c',
-      accentSoft: '#fff1f2',
-      heatmap: ['#fecdd3', '#fb7185', '#e11d48', '#9f1239'],
-    },
-    dark: {
-      accent: '#f43f5e',
-      accentRgb: '244 63 94',
-      accentHover: '#fb7185',
-      accentSoft: 'rgba(244, 63, 94, 0.16)',
-      heatmap: ['#881337', '#be123c', '#f43f5e', '#fda4af'],
-    },
-  },
-  {
-    id: 'violet',
-    label: '极光紫罗',
-    swatch: '#7c3aed',
-    light: {
-      accent: '#7c3aed',
-      accentRgb: '124 58 237',
-      accentHover: '#6d28d9',
-      accentSoft: '#f5f3ff',
-      heatmap: ['#ddd6fe', '#a78bfa', '#7c3aed', '#5b21b6'],
-    },
-    dark: {
-      accent: '#8b5cf6',
-      accentRgb: '139 92 246',
-      accentHover: '#a78bfa',
-      accentSoft: 'rgba(139, 92, 246, 0.16)',
-      heatmap: ['#4c1d95', '#6d28d9', '#8b5cf6', '#c4b5fd'],
-    },
-  },
 ];
 
 export function getAccentPalette(id?: string): AccentPalette {

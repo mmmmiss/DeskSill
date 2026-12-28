@@ -145,6 +145,7 @@ ${idea}
     "author": "AI Agent",
     "icon": "一个合适Emoji",
     "entry": "index.html",
+    "widget": { "defaultSpan": 6, "defaultRows": 1 },
     "permissions": ${JSON.stringify(permList)}
   },
   "files": {
@@ -173,7 +174,12 @@ ${sdkDocs}
    - 状态色：\`var(--success, #10b981)\` / \`var(--warning, #f59e0b)\` / \`var(--danger, #ef4444)\`
 3. **UI 审美要求**：现代极简桌面软件质感（16px 大圆角卡片、柔和留白、清晰数字层级、移动端/窄屏响应式布局、平滑 hover/transition 动效、完整的空状态与交互反馈）。
 4. **安全转义**：渲染用户输入内容时请做好 HTML 转义，防止破坏页面结构。
-5. **首次打开有惊喜**：若本地存储为空，可提供 2–3 条优质示例数据方便我立刻体验完整交互。`;
+5. **首次打开有惊喜**：若本地存储为空，可提供 2–3 条优质示例数据方便我立刻体验完整交互。
+6. **兼容工作台首页小组件（Bento 卡片）**：
+   - 用户可以把本插件直接固定到 DeskSill 首页统一网格（1格高约 \`210px\`、2格高约 \`440px\`，半宽 \`6\` 列 / 整行 \`12\` 列）。
+   - 宿主以首页卡片模式加载时，会设置 \`window.DeskSill.mode === 'widget'\`（同时在 \`<html>\` 上注入 \`data-desksill-mode="widget"\` 并让 \`--bg-app\` 自动等于 \`--bg-card\`）。
+   - 请通过 \`html[data-desksill-mode="widget"]\` CSS 隐藏多余的大标题栏与新建表单，去掉外层 \`body\` 内边距与卡片多余边框，只展示最核心的今日状态与高频一键操作，并与完整页共享同一份 \`storage\` 数据。
+   - \`manifest.widget\` 为可选字段（可指定 \`entry: "widget.html"\` 或复用 \`index.html\`，以及推荐的 \`defaultSpan: 6 | 12\` 和 \`defaultRows: 1 | 2\`）。`;
 }
 
 function slugifyId(name: string): string {

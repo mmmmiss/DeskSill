@@ -10,7 +10,141 @@ export type BuiltinToggleableModuleId =
   | 'mindmap'
   | 'flowchart';
 
-export type AccentPreset = 'indigo' | 'emerald' | 'sky' | 'amber' | 'rose' | 'violet';
+export type AccentPreset = 'sky' | 'indigo' | 'emerald';
+
+export type BuiltinDashboardCardId =
+  | 'builtin:todos'
+  | 'builtin:pomodoro'
+  | 'builtin:notes'
+  | 'builtin:diagrams'
+  | 'builtin:heatmap';
+
+export type DashboardCardId = BuiltinDashboardCardId | `plugin:${string}`;
+
+export interface DashboardCardConfig {
+  id: DashboardCardId;
+  visible: boolean;
+  span: 6 | 12;
+  rows: 1 | 2;
+}
+
+export interface DashboardSettings {
+  showKpi: boolean;
+  cards: DashboardCardConfig[];
+}
+
+export type UpdateDownloadSource = 'auto' | 'direct' | 'mirror';
+
+export interface UpdateSettings {
+  autoCheck: boolean;
+  skippedVersion: string | null;
+  lastCheckedAt: string | null;
+  downloadSource: UpdateDownloadSource;
+}
+
+const VALID_UPDATE_SOURCES = new Set<string>(['auto', 'direct', 'mirror']);
+
+export function getDefaultUpdateSettings(): UpdateSettings {
+  return {
+    autoCheck: true,
+    skippedVersion: null,
+    lastCheckedAt: null,
+    downloadSource: 'auto',
+  };
+}
+
+export function sanitizeUpdateSettings(raw: unknown): UpdateSettings {
+  const defaults = getDefaultUpdateSettings();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return defaults;
+  }
+  const obj = raw as Record<string, unknown>;
+  const autoCheck = typeof obj.autoCheck === 'boolean' ? obj.autoCheck : defaults.autoCheck;
+  const skippedVersion =
+    typeof obj.skippedVersion === 'string' && obj.skippedVersion.trim()
+      ? obj.skippedVersion.trim()
+      : null;
+  const lastCheckedAt =
+    typeof obj.lastCheckedAt === 'string' &&
+    obj.lastCheckedAt.trim() &&
+    Number.isFinite(Date.parse(obj.lastCheckedAt))
+      ? obj.lastCheckedAt.trim()
+      : null;
+  const downloadSource: UpdateDownloadSource =
+    typeof obj.downloadSource === 'string' && VALID_UPDATE_SOURCES.has(obj.downloadSource)
+      ? (obj.downloadSource as UpdateDownloadSource)
+      : defaults.downloadSource;
+  return {
+    autoCheck,
+    skippedVersion,
+    lastCheckedAt,
+    downloadSource,
+  };
+}
+
+export const VALID_ACCENT_PRESETS: readonly AccentPreset[] = ['sky', 'indigo', 'emerald'];
+const VALID_ACCENT_SET = new Set<string>(VALID_ACCENT_PRESETS);
+
+export function sanitizeAccentColor(raw: unknown): AccentPreset {
+  if (typeof raw === 'string' && VALID_ACCENT_SET.has(raw)) {
+    return raw as AccentPreset;
+  }
+  return 'sky';
+}
+
+export const DEFAULT_DASHBOARD_CARDS: DashboardCardConfig[] = [
+  { id: 'builtin:todos', visible: true, span: 6, rows: 2 },
+  { id: 'builtin:pomodoro', visible: true, span: 6, rows: 1 },
+  { id: 'builtin:notes', visible: true, span: 6, rows: 1 },
+  { id: 'builtin:diagrams', visible: true, span: 6, rows: 1 },
+  { id: 'builtin:heatmap', visible: true, span: 12, rows: 1 },
+];
+
+const BUILTIN_DASHBOARD_ID_SET = new Set<string>(DEFAULT_DASHBOARD_CARDS.map((c) => c.id));
+
+export function getDefaultDashboardSettings(): DashboardSettings {
+  return {
+    showKpi: true,
+    cards: DEFAULT_DASHBOARD_CARDS.map((c) => ({ ...c })),
+  };
+}
+
+export function sanitizeDashboardSettings(raw: unknown): DashboardSettings {
+  const defaults = getDefaultDashboardSettings();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return defaults;
+  }
+  const obj = raw as Record<string, unknown>;
+  const showKpi = typeof obj.showKpi === 'boolean' ? obj.showKpi : true;
+  const seen = new Set<string>();
+  const cards: DashboardCardConfig[] = [];
+
+  if (Array.isArray(obj.cards)) {
+    for (const item of obj.cards) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+      if (!id || seen.has(id)) continue;
+      const isBuiltin = BUILTIN_DASHBOARD_ID_SET.has(id);
+      const isPlugin = id.startsWith('plugin:') && id.length > 'plugin:'.length;
+      if (!isBuiltin && !isPlugin) continue;
+      seen.add(id);
+      const fallback = DEFAULT_DASHBOARD_CARDS.find((d) => d.id === id);
+      const span: 6 | 12 = rec.span === 12 ? 12 : rec.span === 6 ? 6 : fallback?.span ?? 6;
+      const rows: 1 | 2 = rec.rows === 2 ? 2 : rec.rows === 1 ? 1 : fallback?.rows ?? 1;
+      const visible = typeof rec.visible === 'boolean' ? rec.visible : fallback?.visible ?? true;
+      cards.push({ id: id as DashboardCardId, visible, span, rows });
+    }
+  }
+
+  for (const def of DEFAULT_DASHBOARD_CARDS) {
+    if (!seen.has(def.id)) {
+      cards.push({ ...def });
+    }
+  }
+
+  return { showKpi, cards };
+}
 
 export type AmbientSoundType =
   | 'auto'
@@ -81,6 +215,8 @@ export interface AppConfig {
   enabledModules: BuiltinToggleableModuleId[];
   disabledPlugins: string[];
   focusScreen: FocusScreenSettings;
+  dashboard: DashboardSettings;
+  updates: UpdateSettings;
 }
 
 export function isPortableMode(): boolean {
@@ -141,6 +277,8 @@ export function getDefaultConfig(): AppConfig {
       musicPlayMode: 'list',
       focusUiVersion: FOCUS_UI_VERSION,
     },
+    dashboard: getDefaultDashboardSettings(),
+    updates: getDefaultUpdateSettings(),
   };
 }
 
@@ -300,10 +438,14 @@ export function loadConfig(): AppConfig {
       raw.focusScreen,
       defaults.focusScreen
     );
+    const sanitizedAccent = sanitizeAccentColor(raw.accentColor);
+    const accentMigrated = raw.accentColor !== undefined && raw.accentColor !== sanitizedAccent;
+    const dashboardMigrated = raw.dashboard === undefined;
+    const updatesMigrated = raw.updates === undefined;
     const merged: AppConfig = {
       ...defaults,
       ...raw,
-      accentColor: raw.accentColor || defaults.accentColor,
+      accentColor: sanitizedAccent,
       enabledModules: Array.isArray(raw.enabledModules)
         ? sanitizeEnabledModules(raw.enabledModules)
         : [...defaults.enabledModules],
@@ -315,11 +457,13 @@ export function loadConfig(): AppConfig {
         ...(raw.pomodoro || {}),
       },
       focusScreen,
+      dashboard: sanitizeDashboardSettings(raw.dashboard),
+      updates: sanitizeUpdateSettings(raw.updates),
     };
     if (!merged.workspacePath || typeof merged.workspacePath !== 'string') {
       merged.workspacePath = defaults.workspacePath;
     }
-    if (migrated) {
+    if (migrated || accentMigrated || dashboardMigrated || updatesMigrated) {
       saveConfig(merged);
     }
     return merged;
@@ -359,6 +503,9 @@ export function updateConfig(patch: Partial<AppConfig>): AppConfig {
   const next: AppConfig = {
     ...current,
     ...patch,
+    accentColor: patch.accentColor !== undefined
+      ? sanitizeAccentColor(patch.accentColor)
+      : sanitizeAccentColor(current.accentColor),
     enabledModules: patch.enabledModules !== undefined
       ? sanitizeEnabledModules(patch.enabledModules)
       : current.enabledModules,
@@ -373,6 +520,12 @@ export function updateConfig(patch: Partial<AppConfig>): AppConfig {
       ...current.focusScreen,
       ...(patch.focusScreen || {}),
     },
+    dashboard: patch.dashboard !== undefined
+      ? sanitizeDashboardSettings(patch.dashboard)
+      : sanitizeDashboardSettings(current.dashboard),
+    updates: patch.updates !== undefined
+      ? sanitizeUpdateSettings({ ...sanitizeUpdateSettings(current.updates), ...patch.updates })
+      : sanitizeUpdateSettings(current.updates),
   };
   saveConfig(next);
   return next;

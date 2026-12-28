@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { ToastContainer } from './components/common/Toast';
+import { UpdateModal } from './components/common/UpdateModal';
 import { AppShell } from './components/layout/AppShell';
 import { CommandPalette } from './components/layout/CommandPalette';
 import { CheckinView } from './modules/checkin/CheckinView';
@@ -125,6 +126,7 @@ const MainWorkbench: React.FC = () => {
     <AppShell>
       {renderView()}
       <CommandPalette />
+      <UpdateModal />
       <ToastContainer />
     </AppShell>
   );

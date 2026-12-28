@@ -15,6 +15,31 @@ const MOOD_LABEL: Record<string, string> = {
   stressed: '压力',
 };
 
+export function computeHeatmapMonthLabels(
+  columns: Array<Array<CheckinSummary['heatmap'][number] | null>>,
+  minColGap = 3
+): Array<{ col: number; text: string }> {
+  const labels: Array<{ col: number; text: string }> = [];
+  let lastMonth = '';
+  columns.forEach((col, colIdx) => {
+    const firstValid = col.find((c) => c !== null);
+    if (!firstValid) return;
+    const m = firstValid.date.slice(0, 7);
+    if (m === lastMonth) return;
+    lastMonth = m;
+    const text = `${Number(m.slice(5))}月`;
+    if (labels.length > 0 && colIdx - labels[labels.length - 1].col < minColGap) {
+      // Drop cramped starting sliver (e.g. 1-2 weeks of Dec before Jan) so labels never overlap
+      if (labels[labels.length - 1].col === 0) {
+        labels[labels.length - 1] = { col: colIdx, text };
+      }
+      return;
+    }
+    labels.push({ col: colIdx, text });
+  });
+  return labels;
+}
+
 export const YearlyHeatmap: React.FC<YearlyHeatmapProps> = ({ heatmap, onSelectDate, compact = false }) => {
   const [hovered, setHovered] = useState<{
     item: CheckinSummary['heatmap'][number];
@@ -38,18 +63,7 @@ export const YearlyHeatmap: React.FC<YearlyHeatmapProps> = ({ heatmap, onSelectD
     for (let i = 0; i < padded.length; i += 7) {
       cols.push(padded.slice(i, i + 7));
     }
-    const labels: Array<{ col: number; text: string }> = [];
-    let lastMonth = '';
-    cols.forEach((col, colIdx) => {
-      const firstValid = col.find((c) => c !== null);
-      if (firstValid) {
-        const m = firstValid.date.slice(0, 7);
-        if (m !== lastMonth) {
-          labels.push({ col: colIdx, text: `${Number(m.slice(5))}月` });
-          lastMonth = m;
-        }
-      }
-    });
+    const labels = computeHeatmapMonthLabels(cols, 3);
     return { columns: cols, monthLabels: labels };
   }, [heatmap]);
 

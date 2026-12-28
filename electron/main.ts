@@ -3,7 +3,7 @@ import path from 'node:path';
 import { app, BrowserWindow, Menu, nativeImage, net, protocol, screen, Tray } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, type AccentPreset, type FocusScreenSettings } from './config';
-import { closeDatabase, initDatabase } from './db/database';
+import { closeDatabase, getDb, initDatabase } from './db/database';
 import { registerAllIpc } from './ipc';
 import { seedExamplePluginsIfNeeded } from './plugins/builtinExamples';
 import {
@@ -12,6 +12,7 @@ import {
   isPluginAccentPreset,
 } from './plugins/sdkRuntime';
 import { DndManager } from './services/dndManager';
+import { UpdaterService } from './services/updaterService';
 import { initializeWorkspaceData, resolveSafeSubPath } from './workspace';
 
 // Allow autoplay of ambient audio and live wallpaper videos without requiring a user gesture
@@ -58,6 +59,7 @@ let isQuitting = false;
 let currentWindowIsDark = false;
 let dndQuitCleaned = false;
 let dndManager: DndManager | null = null;
+let updaterService: UpdaterService | null = null;
 let isAppReady = false;
 let pendingFocusOnReady = false;
 let isImmersive = false;
@@ -811,10 +813,11 @@ function setupPluginProtocol(): void {
         const isDark =
           themeParam === 'dark' ? true : themeParam === 'light' ? false : currentWindowIsDark;
         const accentParam = url.searchParams.get('_a');
+        const isWidget = url.searchParams.get('_m') === 'widget';
         const validAccent: AccentPreset = isPluginAccentPreset(accentParam)
           ? accentParam
           : loadConfig().accentColor || 'sky';
-        html = injectPluginHtmlHead(html, isDark, validAccent);
+        html = injectPluginHtmlHead(html, isDark, validAccent, isWidget);
         return new Response(html, {
           status: 200,
           headers: {
@@ -875,6 +878,30 @@ if (!gotLock) {
       },
     });
     dndManager.recoverStaleSessions().catch(() => {});
+
+    updaterService = new UpdaterService({
+      onStateChanged: (state) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('updater:state-changed', state);
+        }
+      },
+      prepareBeforeInstallQuit: async () => {
+        try {
+          getDb().persistNow();
+        } catch {
+          // ignore if db not ready
+        }
+        isQuitting = true;
+        if (dndManager && dndManager.isActive() && !dndQuitCleaned) {
+          dndQuitCleaned = true;
+          await Promise.race([
+            dndManager.dispose().catch(() => {}),
+            new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+          ]);
+        }
+        closeDatabase();
+      },
+    });
 
     registerAllIpc({
       getWorkspacePath: () => currentWorkspacePath,
@@ -953,11 +980,12 @@ if (!gotLock) {
       },
       windowIsMaximized: () =>
         Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()),
-    });
+    }, updaterService);
 
     isAppReady = true;
     mainWindow = createMainWindow();
     createTray();
+    updaterService.startAutoSchedule();
     if (pendingFocusOnReady) {
       pendingFocusOnReady = false;
       focusMainWindow();
@@ -970,6 +998,7 @@ if (!gotLock) {
 
   app.on('before-quit', (event) => {
     isQuitting = true;
+    updaterService?.dispose();
     if (dndManager && dndManager.isActive() && !dndQuitCleaned) {
       event.preventDefault();
       dndQuitCleaned = true;
