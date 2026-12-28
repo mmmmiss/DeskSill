@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/badge/开源协议-MIT%20完全免费-6366f1?style=flat-square)](LICENSE)
 [![Offline](https://img.shields.io/badge/隐私安全-100%25%20本地离线-f59e0b?style=flat-square)](#-数据完全掌握在自己手里)
 
-**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸实拍](#️-4k-沉浸自习室实拍)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
+**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸实拍](#️-4k-沉浸自习室实拍)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
 
 <br />
 
