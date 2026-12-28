@@ -29,6 +29,8 @@
 ## ⬇️ 立即下载（开箱即用）
 
 > **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
+>
+> ☁️ **国内免梯高速下载（夸克网盘分流 · 含 Win / Mac 全套 v1.3.0）**：**[点击打开夸克网盘](https://pan.quark.cn/s/b54ca0abb91e)** · 提取码：**`ExiG`**（口令 `/~9f6d3dIDPs~:/`，文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
 
 | 你的电脑 | 推荐下载版本 | 体积 | 说明 |
 | :--- | :--- | :---: | :--- |
@@ -186,8 +188,8 @@ DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchDa
 <summary><b>1. 从 GitHub 下载安装包很慢怎么办？</b></summary>
 
 如果在国内网络环境直接点击下载速度较慢，可以：
-- 使用常用加速工具，或复制上方安装包链接粘贴到常用的 GitHub 文件加速站下载；
-- 也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.3.0-portable.exe`（免安装直接运行）。
+- **最推荐**：直接使用 **[夸克网盘分流](https://pan.quark.cn/s/b54ca0abb91e)**（提取码 **`ExiG`**，口令 `/~9f6d3dIDPs~:/`），含 Win / Mac 全套 `v1.3.0` 安装包，已通过 `SHA256SUMS.txt` 校验；
+- 或点击上方下载表中的 **`[国内加速]`** 直链，也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.3.0-portable.exe`（免安装直接运行）。
 
 </details>
 
