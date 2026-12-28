@@ -10,6 +10,11 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
   <title>艾宾浩斯闪卡</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%;
+      background: var(--bg-app, #f7f8fa);
+      color-scheme: inherit;
+    }
     body {
       font-family: Inter, 'Microsoft YaHei UI', system-ui, sans-serif;
       background: var(--bg-app, #f7f8fa);
@@ -17,6 +22,9 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
       padding: 20px;
       line-height: 1.5;
     }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong, #d0d5dd); border-radius: 999px; }
+    ::-webkit-scrollbar-track { background: var(--bg-app, #f7f8fa); }
     .wrap { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
     .card {
       background: var(--bg-card, #fff);
@@ -37,7 +45,7 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
-      transition: all .15s ease;
+      transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease, opacity .15s ease;
     }
     .btn:hover { background: var(--bg-hover, #eef1f6); }
     .btn-primary { background: var(--accent, #4f46e5); color: #fff; border-color: var(--accent, #4f46e5); }
@@ -69,7 +77,7 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
       border-radius: 14px;
       padding: 28px;
       background: var(--bg-elevated, #f2f4f7);
-      transition: all .2s ease;
+      transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease, opacity .2s ease;
     }
     .flash-stage:hover { border-color: var(--accent, #4f46e5); }
     .flash-text { font-size: 20px; font-weight: 600; max-width: 640px; white-space: pre-wrap; }
@@ -91,6 +99,9 @@ const FLASHCARDS_HTML = `<!DOCTYPE html>
     }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     @media (max-width: 640px) { .stats, .form-grid { grid-template-columns: 1fr; } }
+    html[data-desksill-mode="widget"],
+    html[data-desksill-mode="widget"] body { background: var(--bg-card, #ffffff) !important; }
+    html[data-desksill-mode="widget"] ::-webkit-scrollbar-track { background: transparent; }
     html[data-desksill-mode="widget"] body { padding: 0; }
     html[data-desksill-mode="widget"] .wrap { max-width: none; gap: 8px; }
     html[data-desksill-mode="widget"] .fc-header,
@@ -302,12 +313,20 @@ const MICRO_HABITS_HTML = `<!DOCTYPE html>
   <title>微习惯与喝水</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%;
+      background: var(--bg-app, #f7f8fa);
+      color-scheme: inherit;
+    }
     body {
       font-family: Inter, 'Microsoft YaHei UI', system-ui, sans-serif;
       background: var(--bg-app, #f7f8fa);
       color: var(--text-primary, #171a23);
       padding: 20px;
     }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong, #d0d5dd); border-radius: 999px; }
+    ::-webkit-scrollbar-track { background: var(--bg-app, #f7f8fa); }
     .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
     .card {
       background: var(--bg-card, #fff);
@@ -364,6 +383,9 @@ const MICRO_HABITS_HTML = `<!DOCTYPE html>
       font-size: 13px; outline: none;
     }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+    html[data-desksill-mode="widget"],
+    html[data-desksill-mode="widget"] body { background: var(--bg-card, #ffffff) !important; }
+    html[data-desksill-mode="widget"] ::-webkit-scrollbar-track { background: transparent; }
     html[data-desksill-mode="widget"] body { padding: 0; }
     html[data-desksill-mode="widget"] .wrap { max-width: none; gap: 8px; }
     html[data-desksill-mode="widget"] .mh-header,
@@ -557,7 +579,7 @@ export const BUILTIN_EXAMPLE_PLUGINS: PluginBundlePayload[] = [
     manifest: {
       id: 'ebbinghaus-flashcards',
       name: '艾宾浩斯闪卡',
-      version: '1.1.0',
+      version: '1.1.1',
       description: '基于遗忘曲线自动排期的本地记忆卡片插件，零网络依赖',
       author: 'DeskSill Official',
       icon: '🃏',
@@ -573,7 +595,7 @@ export const BUILTIN_EXAMPLE_PLUGINS: PluginBundlePayload[] = [
     manifest: {
       id: 'daily-micro-habits',
       name: '微习惯与喝水',
-      version: '1.1.0',
+      version: '1.1.1',
       description: '今日饮水圆环、微习惯打卡与一键同步未完成项到工作台待办',
       author: 'DeskSill Official',
       icon: '💧',
@@ -622,11 +644,11 @@ export function seedExamplePluginsIfNeeded(workspacePath: string): void {
     if (fs.existsSync(manifestPath)) {
       try {
         const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Partial<PluginManifest>;
-        if (
-          existing.author === 'DeskSill Official' &&
-          (!existing.version || existing.version === '1.0.0') &&
-          !existing.widget
-        ) {
+        const isOfficialAuthor =
+          existing.author === 'DeskSill Official' || existing.author === 'StudyDesk Official';
+        const isUpgradeableVersion =
+          !existing.version || existing.version === '1.0.0' || existing.version === '1.1.0';
+        if (isOfficialAuthor && isUpgradeableVersion) {
           writePluginBundleToDisk(workspacePath, example);
         }
       } catch {

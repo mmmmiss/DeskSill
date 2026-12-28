@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { seedExamplePluginsIfNeeded } from '../electron/plugins/builtinExamples';
 import {
   buildPluginThemeInitMarkup,
   injectPluginHtmlHead,
@@ -82,5 +86,102 @@ describe('plugin theme init injection', () => {
     const widgetMarkup = buildPluginThemeInitMarkup(false, 'sky', true);
     expect(widgetMarkup).toContain('background-color:var(--bg-card,#ffffff)!important');
     expect(widgetMarkup).toContain('background:var(--border-strong,#d0d5dd)');
+  });
+});
+
+describe('seedExamplePluginsIfNeeded upgrades', () => {
+  it('upgrades legacy StudyDesk 1.0.0 and DeskSill 1.1.0 official examples to 1.1.1', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desksill-seed-'));
+    try {
+      const pluginsRoot = path.join(tmpDir, 'plugins');
+      const flashcardsDir = path.join(pluginsRoot, 'ebbinghaus-flashcards');
+      const habitsDir = path.join(pluginsRoot, 'daily-micro-habits');
+      fs.mkdirSync(flashcardsDir, { recursive: true });
+      fs.mkdirSync(habitsDir, { recursive: true });
+      fs.writeFileSync(path.join(pluginsRoot, '.examples-seeded'), 'seeded', 'utf-8');
+
+      fs.writeFileSync(
+        path.join(flashcardsDir, 'manifest.json'),
+        JSON.stringify({
+          id: 'ebbinghaus-flashcards',
+          name: '艾宾浩斯闪卡',
+          version: '1.0.0',
+          author: 'StudyDesk Official',
+          entry: 'index.html',
+          permissions: ['storage', 'toast', 'theme', 'navigate'],
+        }),
+        'utf-8'
+      );
+      fs.writeFileSync(path.join(flashcardsDir, 'index.html'), '<html>old</html>', 'utf-8');
+
+      fs.writeFileSync(
+        path.join(habitsDir, 'manifest.json'),
+        JSON.stringify({
+          id: 'daily-micro-habits',
+          name: '微习惯与喝水',
+          version: '1.1.0',
+          author: 'DeskSill Official',
+          entry: 'index.html',
+          widget: { defaultSpan: 6, defaultRows: 1 },
+          permissions: ['storage', 'toast', 'theme', 'todos:write'],
+        }),
+        'utf-8'
+      );
+      fs.writeFileSync(path.join(habitsDir, 'index.html'), '<html>old</html>', 'utf-8');
+
+      seedExamplePluginsIfNeeded(tmpDir);
+
+      for (const id of ['ebbinghaus-flashcards', 'daily-micro-habits']) {
+        const manifest = JSON.parse(
+          fs.readFileSync(path.join(pluginsRoot, id, 'manifest.json'), 'utf-8')
+        );
+        const html = fs.readFileSync(path.join(pluginsRoot, id, 'index.html'), 'utf-8');
+        expect(manifest.version).toBe('1.1.1');
+        expect(manifest.author).toBe('DeskSill Official');
+        expect(manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
+        expect(html).toContain('html[data-desksill-mode="widget"]');
+        expect(html).toContain('background: var(--bg-card, #ffffff) !important');
+        expect(html).not.toContain('transition: all');
+        expect(html).not.toContain('StudyDesk SDK');
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves user-authored plugins untouched', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desksill-seed-'));
+    try {
+      const pluginsRoot = path.join(tmpDir, 'plugins');
+      const flashcardsDir = path.join(pluginsRoot, 'ebbinghaus-flashcards');
+      fs.mkdirSync(flashcardsDir, { recursive: true });
+      fs.writeFileSync(path.join(pluginsRoot, '.examples-seeded'), 'seeded', 'utf-8');
+
+      const customManifest = {
+        id: 'ebbinghaus-flashcards',
+        name: '我的魔改闪卡',
+        version: '1.0.0',
+        author: 'Custom User',
+        entry: 'index.html',
+        permissions: ['storage'],
+      };
+      fs.writeFileSync(
+        path.join(flashcardsDir, 'manifest.json'),
+        JSON.stringify(customManifest),
+        'utf-8'
+      );
+      fs.writeFileSync(path.join(flashcardsDir, 'index.html'), '<html>custom</html>', 'utf-8');
+
+      seedExamplePluginsIfNeeded(tmpDir);
+
+      const afterManifest = JSON.parse(
+        fs.readFileSync(path.join(flashcardsDir, 'manifest.json'), 'utf-8')
+      );
+      const afterHtml = fs.readFileSync(path.join(flashcardsDir, 'index.html'), 'utf-8');
+      expect(afterManifest).toEqual(customManifest);
+      expect(afterHtml).toBe('<html>custom</html>');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

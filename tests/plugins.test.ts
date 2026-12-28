@@ -197,7 +197,7 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     expect(listInstalledPlugins(ws, []).some((p) => p.manifest.id === 'daily-micro-habits')).toBe(false);
   });
 
-  it('auto-upgrades unmodified official v1.0.0 examples to v1.1.0 without wiping KV data', async () => {
+  it('auto-upgrades unmodified official v1.0.0 examples to v1.1.1 without wiping KV data', async () => {
     const ws = makeTempDir();
     await initDatabase(ws);
     const markerDir = path.join(ws, 'plugins');
@@ -224,7 +224,7 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     const upgraded = listInstalledPlugins(ws, []).find(
       (p) => p.manifest.id === 'ebbinghaus-flashcards'
     );
-    expect(upgraded?.manifest.version).toBe('1.1.0');
+    expect(upgraded?.manifest.version).toBe('1.1.1');
     expect(upgraded?.manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
     expect(pluginKvGet('ebbinghaus-flashcards', 'cards')).toEqual([{ id: 'keep-me' }]);
   });
