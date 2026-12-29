@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/badge/开源协议-MIT%20完全免费-6366f1?style=flat-square)](LICENSE)
 [![Offline](https://img.shields.io/badge/隐私安全-100%25%20本地离线-f59e0b?style=flat-square)](#-数据完全掌握在自己手里)
 
-**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸实拍](#️-4k-沉浸自习室实拍)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
+**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 原图壁纸](resources/media/wallpapers/)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
 
 <br />
 
@@ -144,6 +144,8 @@
     </td>
   </tr>
 </table>
+
+> 📥 **免费领取全部 4K 无水印原图 & 动态壁纸** → **[进入 `resources/media/wallpapers/` 壁纸画廊](resources/media/wallpapers/)**（含 6 张 `3840×2160` 原创书房原图 + 4 款 4K 实景动态 MP4，附国内加速直链，自取直下）
 
 ---
 
