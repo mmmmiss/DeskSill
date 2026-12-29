@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/badge/开源协议-MIT%20完全免费-6366f1?style=flat-square)](LICENSE)
 [![Offline](https://img.shields.io/badge/隐私安全-100%25%20本地离线-f59e0b?style=flat-square)](#-数据完全掌握在自己手里)
 
-**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸实拍](#️-4k-沉浸自习室实拍)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
+**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸库](https://github.com/mmmmiss/DeskSill-Wallpapers)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
 
 <br />
 
@@ -143,6 +143,9 @@
     </td>
   </tr>
 </table>
+
+> 📥 **免费领取全部 4K 无水印原图壁纸** → **[🖼️ DeskSill 官方 4K 壁纸库（mmmmiss/DeskSill-Wallpapers）](https://github.com/mmmmiss/DeskSill-Wallpapers)**（30 张 `3840×2160` 原创无水印静态原图，涵盖治愈二次元 / 绝美自然 / 温馨室内 / 赛博夜景 / 极简护眼 / 经典书房，附国内加速直链，持续更新）  
+> 🎬 **内置 4 款 4K 实景自然动态视频（MP4）** → **[resources/media/wallpapers/](resources/media/wallpapers/)**
 
 ---
 
