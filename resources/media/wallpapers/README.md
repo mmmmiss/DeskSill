@@ -5,7 +5,7 @@
 
 DeskSill 内置的 **6 张原创 `3840×2160` 静谧书房原图** 与 **4 款 `3840×2160` 实景自然动态壁纸（MP4）** 均在此直接公开，无水印、可直接保存作为电脑桌面壁纸，或导入 DeskSill / Wallpaper Engine 使用。
 
-每张壁纸均提供 **GitHub 原图直链** 与 **国内加速镜像链接（`gh-proxy.com`）**，按需自取。
+每张壁纸均提供 **GitHub 原图直链** 与 **国内加速镜像链接（`gh-proxy.org`）**，按需自取。
 
 ---
 
@@ -20,14 +20,14 @@ DeskSill 内置的 **6 张原创 `3840×2160` 静谧书房原图** 与 **4 款 `
       <br /><b>雪山书房</b>（<code>3840×2160</code> · 2.18 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-snow.jpg">⬇️ 原图直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-snow.jpg">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-snow.jpg">🚀 国内加速</a>
     </td>
     <td width="50%" align="center">
       <img src="./study-sakura.jpg" alt="京都樱庭 4K 原图" width="100%" />
       <br /><b>京都樱庭</b>（<code>3840×2160</code> · 3.07 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-sakura.jpg">⬇️ 原图直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-sakura.jpg">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-sakura.jpg">🚀 国内加速</a>
     </td>
   </tr>
   <tr>
@@ -36,14 +36,14 @@ DeskSill 内置的 **6 张原创 `3840×2160` 静谧书房原图** 与 **4 款 `
       <br /><b>雨山暖灯</b>（<code>3840×2160</code> · 1.55 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-rain.jpg">⬇️ 原图直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-rain.jpg">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-rain.jpg">🚀 国内加速</a>
     </td>
     <td width="50%" align="center">
       <img src="./study-forest.jpg" alt="晨雾林屋 4K 原图" width="100%" />
       <br /><b>晨雾林屋</b>（<code>3840×2160</code> · 2.93 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-forest.jpg">⬇️ 原图直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-forest.jpg">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-forest.jpg">🚀 国内加速</a>
     </td>
   </tr>
   <tr>
@@ -52,14 +52,14 @@ DeskSill 内置的 **6 张原创 `3840×2160` 静谧书房原图** 与 **4 款 `
       <br /><b>晴夏海窗</b>（<code>3840×2160</code> · 1.88 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-anime-summer.jpg">⬇️ 原图直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-anime-summer.jpg">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-anime-summer.jpg">🚀 国内加速</a>
     </td>
     <td width="50%" align="center">
       <img src="./study-anime-night.jpg" alt="星夜阁楼 4K 原图" width="100%" />
       <br /><b>星夜阁楼</b>（<code>3840×2160</code> · 1.49 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-anime-night.jpg">⬇️ 原图直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-anime-night.jpg">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/study-anime-night.jpg">🚀 国内加速</a>
     </td>
   </tr>
 </table>
@@ -77,14 +77,14 @@ H.264 `yuv420p`、`3840×2160`、`30fps`、无缝循环、无音轨、零水印�
       <br /><b>樱花富士</b>（<code>3840×2160</code> · 30fps · 21.47 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-fuji.mp4">⬇️ MP4 直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-fuji.mp4">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-fuji.mp4">🚀 国内加速</a>
     </td>
     <td width="50%" align="center">
       <img src="./live-ocean.jpg" alt="蓝天碧海 4K 动态壁纸预览" width="100%" />
       <br /><b>蓝天碧海</b>（<code>3840×2160</code> · 30fps · 30.05 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-ocean.mp4">⬇️ MP4 直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-ocean.mp4">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-ocean.mp4">🚀 国内加速</a>
     </td>
   </tr>
   <tr>
@@ -93,14 +93,14 @@ H.264 `yuv420p`、`3840×2160`、`30fps`、无缝循环、无音轨、零水印�
       <br /><b>晴空草坡</b>（<code>3840×2160</code> · 30fps · 20.58 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-meadow.mp4">⬇️ MP4 直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-meadow.mp4">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-meadow.mp4">🚀 国内加速</a>
     </td>
     <td width="50%" align="center">
       <img src="./live-autumn.jpg" alt="金秋静湖 4K 动态壁纸预览" width="100%" />
       <br /><b>金秋静湖</b>（<code>3840×2160</code> · 30fps · 23.46 MB）
       <br />
       <a href="https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-autumn.mp4">⬇️ MP4 直链</a> ·
-      <a href="https://gh-proxy.com/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-autumn.mp4">🚀 国内加速</a>
+      <a href="https://gh-proxy.org/https://raw.githubusercontent.com/mmmmiss/DeskSill/main/resources/media/wallpapers/live-autumn.mp4">🚀 国内加速</a>
     </td>
   </tr>
 </table>
