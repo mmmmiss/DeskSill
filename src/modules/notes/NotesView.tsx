@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  CopyPlus,
   FilePlus2,
   FileText,
   Folder,
@@ -21,7 +23,208 @@ import { extractHeadings, extractOutgoingLinks, type ParsedWikiLink } from './ma
 import { MarkdownEditor } from './MarkdownEditor';
 import { OutlineBacklinksPanel } from './OutlineBacklinksPanel';
 
+interface NoteConflictState {
+  path: string;
+  localTitle: string;
+  localTagsStr: string;
+  localContent: string;
+  localPinned: boolean;
+  diskNote: NoteDetail;
+}
+
+interface PendingNoteSave {
+  path: string;
+  title: string;
+  tagsStr: string;
+  content: string;
+  pinned?: boolean;
+  seq: number;
+}
+
+interface DiffSideRow {
+  key: string;
+  lineNo: number | null;
+  text: string;
+  changed: boolean;
+  empty?: boolean;
+}
+
+function buildFallbackSideBySideDiff(localLines: string[], diskLines: string[]): {
+  localMarked: DiffSideRow[];
+  diskMarked: DiffSideRow[];
+} {
+  const diskSet = new Set(diskLines.map((l) => l.trim()));
+  const localSet = new Set(localLines.map((l) => l.trim()));
+  return {
+    localMarked: localLines.map((line, i) => ({
+      key: `l-${i}`,
+      lineNo: i + 1,
+      text: line,
+      changed: line !== (diskLines[i] ?? '') && !diskSet.has(line.trim()),
+    })),
+    diskMarked: diskLines.map((line, i) => ({
+      key: `d-${i}`,
+      lineNo: i + 1,
+      text: line,
+      changed: line !== (localLines[i] ?? '') && !localSet.has(line.trim()),
+    })),
+  };
+}
+
+function buildSideBySideDiff(localText: string, diskText: string): {
+  localMarked: DiffSideRow[];
+  diskMarked: DiffSideRow[];
+} {
+  const localLines = localText.split(/\r?\n/);
+  const diskLines = diskText.split(/\r?\n/);
+
+  if (localLines.length > 1500 || diskLines.length > 1500) {
+    return buildFallbackSideBySideDiff(localLines, diskLines);
+  }
+
+  // Trim identical prefix and suffix to keep DP matrix tiny on typical edits
+  let prefix = 0;
+  const minLen = Math.min(localLines.length, diskLines.length);
+  while (prefix < minLen && localLines[prefix] === diskLines[prefix]) {
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < localLines.length - prefix &&
+    suffix < diskLines.length - prefix &&
+    localLines[localLines.length - 1 - suffix] === diskLines[diskLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const midA = localLines.slice(prefix, localLines.length - suffix);
+  const midB = diskLines.slice(prefix, diskLines.length - suffix);
+  const m = midA.length;
+  const n = midB.length;
+
+  if (m * n > 1_500_000) {
+    return buildFallbackSideBySideDiff(localLines, diskLines);
+  }
+
+  const localMarked: DiffSideRow[] = [];
+  const diskMarked: DiffSideRow[] = [];
+  let rowSeq = 0;
+
+  for (let i = 0; i < prefix; i++) {
+    localMarked.push({ key: `l-${rowSeq}`, lineNo: i + 1, text: localLines[i], changed: false });
+    diskMarked.push({ key: `d-${rowSeq}`, lineNo: i + 1, text: diskLines[i], changed: false });
+    rowSeq++;
+  }
+
+  // Classic line-level LCS DP table
+  const cols = n + 1;
+  const dp = new Int32Array((m + 1) * cols);
+  for (let i = m - 1; i >= 0; i--) {
+    const rowOff = i * cols;
+    const nextRowOff = (i + 1) * cols;
+    for (let j = n - 1; j >= 0; j--) {
+      if (midA[i] === midB[j]) {
+        dp[rowOff + j] = dp[nextRowOff + j + 1] + 1;
+      } else {
+        const down = dp[nextRowOff + j];
+        const right = dp[rowOff + j + 1];
+        dp[rowOff + j] = down >= right ? down : right;
+      }
+    }
+  }
+
+  type Op = { type: 'eq' | 'del' | 'ins'; aIdx?: number; bIdx?: number };
+  const ops: Op[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (midA[i] === midB[j]) {
+      ops.push({ type: 'eq', aIdx: i, bIdx: j });
+      i++;
+      j++;
+    } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
+      ops.push({ type: 'del', aIdx: i });
+      i++;
+    } else {
+      ops.push({ type: 'ins', bIdx: j });
+      j++;
+    }
+  }
+  while (i < m) {
+    ops.push({ type: 'del', aIdx: i++ });
+  }
+  while (j < n) {
+    ops.push({ type: 'ins', bIdx: j++ });
+  }
+
+  // Pair contiguous del/ins hunks side-by-side cleanly
+  let idx = 0;
+  while (idx < ops.length) {
+    const op = ops[idx];
+    if (op.type === 'eq') {
+      const aNo = prefix + (op.aIdx ?? 0) + 1;
+      const bNo = prefix + (op.bIdx ?? 0) + 1;
+      localMarked.push({ key: `l-${rowSeq}`, lineNo: aNo, text: midA[op.aIdx ?? 0], changed: false });
+      diskMarked.push({ key: `d-${rowSeq}`, lineNo: bNo, text: midB[op.bIdx ?? 0], changed: false });
+      rowSeq++;
+      idx++;
+      continue;
+    }
+
+    const dels: number[] = [];
+    const ins: number[] = [];
+    while (idx < ops.length && ops[idx].type !== 'eq') {
+      if (ops[idx].type === 'del') dels.push(ops[idx].aIdx ?? 0);
+      else ins.push(ops[idx].bIdx ?? 0);
+      idx++;
+    }
+    const hunkLen = Math.max(dels.length, ins.length);
+    for (let k = 0; k < hunkLen; k++) {
+      if (k < dels.length) {
+        localMarked.push({
+          key: `l-${rowSeq}`,
+          lineNo: prefix + dels[k] + 1,
+          text: midA[dels[k]],
+          changed: true,
+        });
+      } else {
+        localMarked.push({ key: `l-${rowSeq}`, lineNo: null, text: '', changed: false, empty: true });
+      }
+      if (k < ins.length) {
+        diskMarked.push({
+          key: `d-${rowSeq}`,
+          lineNo: prefix + ins[k] + 1,
+          text: midB[ins[k]],
+          changed: true,
+        });
+      } else {
+        diskMarked.push({ key: `d-${rowSeq}`, lineNo: null, text: '', changed: false, empty: true });
+      }
+      rowSeq++;
+    }
+  }
+
+  for (let s = 0; s < suffix; s++) {
+    const aIdx = localLines.length - suffix + s;
+    const bIdx = diskLines.length - suffix + s;
+    localMarked.push({ key: `l-${rowSeq}`, lineNo: aIdx + 1, text: localLines[aIdx], changed: false });
+    diskMarked.push({ key: `d-${rowSeq}`, lineNo: bIdx + 1, text: diskLines[bIdx], changed: false });
+    rowSeq++;
+  }
+
+  return { localMarked, diskMarked };
+}
+
+function parseTagsInput(tagsStr: string): string[] {
+  return tagsStr
+    .split(/[,，]/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
 export const NotesView: React.FC = () => {
+  const pendingNavigation = useAppStore((s) => s.pendingNavigation);
   const consumePendingNavigation = useAppStore((s) => s.consumePendingNavigation);
   const navigateTo = useAppStore((s) => s.navigateTo);
   const pushToast = useAppStore((s) => s.pushToast);
@@ -40,10 +243,11 @@ export const NotesView: React.FC = () => {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftTags, setDraftTags] = useState('');
   const [draftContent, setDraftContent] = useState('');
-  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'conflict'>('saved');
+  const [editorReloadSeq, setEditorReloadSeq] = useState(0);
   const [backlinks, setBacklinks] = useState<BacklinkItem[]>([]);
   const [showRightPanel, setShowRightPanel] = useState(true);
-  const [scrollSignal, setScrollSignal] = useState<{ text: string; seq: number } | null>(null);
+  const [scrollSignal, setScrollSignal] = useState<{ text: string; index: number; seq: number } | null>(null);
 
   const [newNoteModalOpen, setNewNoteModalOpen] = useState(false);
   const [newNoteTitle, setNewNoteTitle] = useState('');
@@ -51,24 +255,24 @@ export const NotesView: React.FC = () => {
   const [selectedTemplate, setSelectedTemplate] = useState<NoteTemplate>(NOTE_TEMPLATES[1]);
   const [newFolderModalOpen, setNewFolderModalOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [deleteConfirmNote, setDeleteConfirmNote] = useState<NoteDetail | null>(null);
+  const [conflictState, setConflictState] = useState<NoteConflictState | null>(null);
+  const [resolvingConflict, setResolvingConflict] = useState(false);
 
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<PendingNoteSave | null>(null);
   const activeNotePathRef = useRef<string | null>(null);
+  const activeNotePinnedRef = useRef<boolean>(false);
+  const baseHashRef = useRef<string | undefined>(undefined);
   const deletedPathsRef = useRef<Set<string>>(new Set());
+  const openSeqRef = useRef(0);
+  const saveSeqRef = useRef(0);
   const creatingRef = useRef(false);
 
   useEffect(() => {
     activeNotePathRef.current = activeNote?.path ?? null;
+    activeNotePinnedRef.current = Boolean(activeNote?.pinned);
   }, [activeNote]);
-
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const loadList = useCallback(async () => {
     const [noteList, folderList, diagList] = await Promise.all([
@@ -82,43 +286,144 @@ export const NotesView: React.FC = () => {
     return noteList;
   }, []);
 
-  const openNote = useCallback(async (relPath: string) => {
+  const executeSave = useCallback(
+    async (payload: PendingNoteSave): Promise<'ok' | 'conflict' | 'skipped' | 'error'> => {
+      if (deletedPathsRef.current.has(payload.path)) {
+        return 'skipped';
+      }
+      const isCurrent = activeNotePathRef.current === payload.path;
+      if (isCurrent) setSaveState('saving');
+      try {
+        const tags = parseTagsInput(payload.tagsStr);
+        const saved = await window.workbenchAPI.notes.save({
+          path: payload.path,
+          title: payload.title.trim() || '未命名笔记',
+          tags,
+          pinned: payload.pinned,
+          content: payload.content,
+          baseHash: isCurrent ? baseHashRef.current : undefined,
+        });
+
+        if (saved.conflict && saved.diskNote) {
+          if (activeNotePathRef.current === payload.path && !deletedPathsRef.current.has(payload.path)) {
+            setSaveState('conflict');
+            setConflictState({
+              path: payload.path,
+              localTitle: payload.title.trim() || '未命名笔记',
+              localTagsStr: payload.tagsStr,
+              localContent: payload.content,
+              localPinned: Boolean(payload.pinned),
+              diskNote: saved.diskNote,
+            });
+          }
+          return 'conflict';
+        }
+
+        if (activeNotePathRef.current === payload.path && !deletedPathsRef.current.has(payload.path)) {
+          baseHashRef.current = saved.contentHash;
+          const hasNewerEdits =
+            saveSeqRef.current !== payload.seq || pendingSaveRef.current !== null;
+          setActiveNote((prev) => {
+            if (!prev || prev.path !== payload.path) return prev;
+            return {
+              ...saved,
+              pinned: hasNewerEdits ? activeNotePinnedRef.current : saved.pinned,
+            };
+          });
+          if (!hasNewerEdits) {
+            setSaveState('saved');
+          } else {
+            setSaveState('unsaved');
+          }
+        }
+        void loadList();
+        return 'ok';
+      } catch (err) {
+        if (activeNotePathRef.current === payload.path && !deletedPathsRef.current.has(payload.path)) {
+          setSaveState('unsaved');
+        }
+        pushToast(`保存失败: ${String(err)}`, 'error');
+        return 'error';
+      }
+    },
+    [loadList, pushToast]
+  );
+
+  const flushPendingSave = useCallback(async () => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    try {
-      const detail = await window.workbenchAPI.notes.get(relPath);
-      deletedPathsRef.current.delete(detail.path);
-      activeNotePathRef.current = detail.path;
-      setActiveNote(detail);
-      setDraftTitle(detail.title);
-      setDraftTags(detail.tags.join(', '));
-      setDraftContent(detail.content);
-      setSaveState('saved');
-      const bl = await window.workbenchAPI.notes.getBacklinks(detail.path, detail.title);
-      if (activeNotePathRef.current === detail.path) {
-        setBacklinks(bl);
+    const pending = pendingSaveRef.current;
+    if (!pending) return 'ok' as const;
+    pendingSaveRef.current = null;
+    return executeSave(pending);
+  }, [executeSave]);
+
+  const flushPendingSaveRef = useRef(flushPendingSave);
+  flushPendingSaveRef.current = flushPendingSave;
+
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      void flushPendingSaveRef.current();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      void flushPendingSaveRef.current();
+    };
+  }, []);
+
+  const openNote = useCallback(
+    async (relPath: string) => {
+      await flushPendingSave();
+      const mySeq = ++openSeqRef.current;
+      try {
+        const detail = await window.workbenchAPI.notes.get(relPath);
+        if (openSeqRef.current !== mySeq) return;
+        deletedPathsRef.current.delete(detail.path);
+        activeNotePathRef.current = detail.path;
+        activeNotePinnedRef.current = detail.pinned;
+        baseHashRef.current = detail.contentHash;
+        setConflictState(null);
+        setActiveNote(detail);
+        setDraftTitle(detail.title);
+        setDraftTags(detail.tags.join(', '));
+        setDraftContent(detail.content);
+        setSaveState('saved');
+        setEditorReloadSeq((s) => s + 1);
+        const bl = await window.workbenchAPI.notes.getBacklinks(detail.path, detail.title);
+        if (openSeqRef.current === mySeq && activeNotePathRef.current === detail.path) {
+          setBacklinks(bl);
+        }
+      } catch (err) {
+        if (openSeqRef.current === mySeq) {
+          pushToast(`无法打开笔记: ${String(err)}`, 'error');
+        }
       }
-    } catch (err) {
-      pushToast(`无法打开笔记: ${String(err)}`, 'error');
+    },
+    [flushPendingSave, pushToast]
+  );
+
+  // Consume Ctrl+K / cross-module navigation even while already in Notes
+  useEffect(() => {
+    if (pendingNavigation?.module !== 'notes') return;
+    const nav = consumePendingNavigation();
+    if (!nav) return;
+    if (nav.notePath) {
+      void openNote(nav.notePath);
+    } else if (nav.action === 'new-note') {
+      setNewNoteModalOpen(true);
     }
-  }, [pushToast]);
+  }, [pendingNavigation, consumePendingNavigation, openNote]);
 
   useEffect(() => {
     loadList().then((list) => {
-      const nav = consumePendingNavigation();
-      if (nav?.module === 'notes') {
-        if (nav.notePath) {
-          openNote(nav.notePath);
-          return;
-        }
-        if (nav.action === 'new-note') {
-          setNewNoteModalOpen(true);
-        }
+      if (useAppStore.getState().pendingNavigation?.module === 'notes') {
+        return;
       }
-      if (!activeNote && list.length > 0) {
-        openNote(list[0].path);
+      if (!activeNotePathRef.current && list.length > 0) {
+        void openNote(list[0].path);
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,68 +459,170 @@ export const NotesView: React.FC = () => {
 
   const scheduleSave = useCallback(
     (relPath: string, title: string, tagsStr: string, content: string, pinned?: boolean) => {
-      setSaveState('saving');
+      const seq = ++saveSeqRef.current;
+      const payload: PendingNoteSave = { path: relPath, title, tagsStr, content, pinned, seq };
+      pendingSaveRef.current = payload;
+      setSaveState('unsaved');
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = window.setTimeout(async () => {
+      saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
+        if (pendingSaveRef.current?.seq !== seq) return;
+        pendingSaveRef.current = null;
         if (deletedPathsRef.current.has(relPath) || activeNotePathRef.current !== relPath) {
           return;
         }
-        try {
-          const tags = tagsStr
-            .split(/[,，]/)
-            .map((t) => t.trim())
-            .filter(Boolean);
-          const saved = await window.workbenchAPI.notes.save({
-            path: relPath,
-            title: title.trim() || '未命名笔记',
-            tags,
-            pinned,
-            content,
-          });
-          if (activeNotePathRef.current === relPath && !deletedPathsRef.current.has(relPath)) {
-            setActiveNote(saved);
-            setSaveState('saved');
-          }
-          loadList();
-        } catch (err) {
-          pushToast(`保存失败: ${String(err)}`, 'error');
-        }
+        void executeSave(payload);
       }, 450);
     },
-    [loadList, pushToast]
+    [executeSave]
   );
+
+  const handleResolveConflict = async (mode: 'keep-local' | 'use-disk' | 'save-copy') => {
+    if (!conflictState || resolvingConflict) return;
+    setResolvingConflict(true);
+    try {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingSaveRef.current = null;
+
+      const tags = parseTagsInput(conflictState.localTagsStr);
+
+      if (mode === 'use-disk') {
+        const disk = conflictState.diskNote;
+        baseHashRef.current = disk.contentHash;
+        activeNotePinnedRef.current = disk.pinned;
+        setActiveNote(disk);
+        setDraftTitle(disk.title);
+        setDraftTags(disk.tags.join(', '));
+        setDraftContent(disk.content);
+        setSaveState('saved');
+        setConflictState(null);
+        setEditorReloadSeq((s) => s + 1);
+        void loadList();
+        pushToast('已切换为磁盘最新版本', 'info');
+        return;
+      }
+
+      if (mode === 'save-copy') {
+        const copy = await window.workbenchAPI.notes.save({
+          path: conflictState.path,
+          title: conflictState.localTitle,
+          tags,
+          pinned: false,
+          content: conflictState.localContent,
+          saveAsConflictCopy: true,
+        });
+        const disk = conflictState.diskNote;
+        baseHashRef.current = disk.contentHash;
+        activeNotePinnedRef.current = disk.pinned;
+        setActiveNote(disk);
+        setDraftTitle(disk.title);
+        setDraftTags(disk.tags.join(', '));
+        setDraftContent(disk.content);
+        setSaveState('saved');
+        setConflictState(null);
+        setEditorReloadSeq((s) => s + 1);
+        await loadList();
+        bumpNotes();
+        pushToast(`已另存冲突副本「${copy.title}」`, 'success');
+        return;
+      }
+
+      const saved = await window.workbenchAPI.notes.save({
+        path: conflictState.path,
+        title: conflictState.localTitle,
+        tags,
+        pinned: conflictState.localPinned,
+        content: conflictState.localContent,
+        forceOverwrite: true,
+      });
+      baseHashRef.current = saved.contentHash;
+      activeNotePinnedRef.current = saved.pinned;
+      setActiveNote(saved);
+      setSaveState('saved');
+      setConflictState(null);
+      void loadList();
+      pushToast('已使用当前编辑版本覆盖保存', 'success');
+    } catch (err) {
+      pushToast(`冲突处理失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setResolvingConflict(false);
+    }
+  };
+
+  const conflictDiff = useMemo(() => {
+    if (!conflictState) return null;
+    return buildSideBySideDiff(conflictState.localContent, conflictState.diskNote.content);
+  }, [conflictState]);
+
+  const conflictMetaDiffs = useMemo(() => {
+    if (!conflictState) return [];
+    const diffs: Array<{ field: string; local: string; disk: string }> = [];
+    if (conflictState.localTitle !== conflictState.diskNote.title) {
+      diffs.push({ field: '标题', local: conflictState.localTitle, disk: conflictState.diskNote.title });
+    }
+    const localTags = parseTagsInput(conflictState.localTagsStr).join(', ');
+    const diskTags = conflictState.diskNote.tags.join(', ');
+    if (localTags !== diskTags) {
+      diffs.push({ field: '标签', local: localTags || '无', disk: diskTags || '无' });
+    }
+    if (conflictState.localPinned !== Boolean(conflictState.diskNote.pinned)) {
+      diffs.push({
+        field: '置顶',
+        local: conflictState.localPinned ? '已置顶' : '未置顶',
+        disk: conflictState.diskNote.pinned ? '已置顶' : '未置顶',
+      });
+    }
+    return diffs;
+  }, [conflictState]);
 
   const headings = useMemo(() => extractHeadings(draftContent), [draftContent]);
   const outgoingLinks = useMemo(() => extractOutgoingLinks(draftContent), [draftContent]);
 
   const handleNavigateLink = async (link: ParsedWikiLink) => {
     if (link.kind === 'mindmap') {
+      await flushPendingSave();
       navigateTo({ module: 'mindmap', diagramId: link.id });
       return;
     }
     if (link.kind === 'flowchart') {
+      await flushPendingSave();
       navigateTo({ module: 'flowchart', diagramId: link.id });
       return;
     }
-    const targetLower = link.target.toLowerCase();
-    const matched = notes.find(
-      (n) =>
-        n.title.toLowerCase() === targetLower ||
-        n.path.toLowerCase() === targetLower ||
-        n.path.replace(/\.md$/i, '').toLowerCase() === targetLower
-    );
+    const cleanTarget = link.target.trim();
+    if (!cleanTarget) return;
+
+    const targetRawLower = cleanTarget.toLowerCase();
+    const targetNoExtLower = targetRawLower.replace(/\.md$/i, '');
+    const matched = notes.find((n) => {
+      const baseNoExt = (n.path.split('/').pop() || '').replace(/\.md$/i, '').toLowerCase();
+      return (
+        n.title.trim().toLowerCase() === targetNoExtLower ||
+        n.path.toLowerCase() === targetRawLower ||
+        n.path.replace(/\.md$/i, '').toLowerCase() === targetNoExtLower ||
+        baseNoExt === targetNoExtLower
+      );
+    });
     if (matched) {
-      openNote(matched.path);
+      await openNote(matched.path);
     } else {
-      const created = await window.workbenchAPI.notes.create({
-        title: link.target,
-        content: `# ${link.target}\n\n`,
-        tags: [],
-      });
-      await loadList();
-      await openNote(created.path);
-      pushToast(`已创建并跳转到新笔记「${link.target}」`, 'success');
+      try {
+        await flushPendingSave();
+        const created = await window.workbenchAPI.notes.create({
+          title: cleanTarget,
+          content: `# ${cleanTarget}\n\n`,
+          tags: [],
+        });
+        await loadList();
+        bumpNotes();
+        await openNote(created.path);
+        pushToast(`已创建并跳转到新笔记「${cleanTarget}」`, 'success');
+      } catch (err) {
+        pushToast(`创建链接笔记失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+      }
     }
   };
 
@@ -223,6 +630,7 @@ export const NotesView: React.FC = () => {
     if (creatingRef.current) return;
     creatingRef.current = true;
     try {
+      await flushPendingSave();
       const title = newNoteTitle.trim() || selectedTemplate.name;
       const folder = newNoteFolder.trim() || selectedTemplate.defaultFolder;
       const content = selectedTemplate.content
@@ -253,34 +661,62 @@ export const NotesView: React.FC = () => {
       await window.workbenchAPI.notes.createFolder(newFolderName.trim());
       setNewFolderName('');
       setNewFolderModalOpen(false);
-      loadList();
+      void loadList();
       pushToast('已新建文件夹', 'success');
     } catch (err) {
       pushToast(`创建文件夹失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     }
   };
 
-  const handleDeleteNote = async () => {
-    if (!activeNote) return;
-    const targetPath = activeNote.path;
-    const targetTitle = activeNote.title;
+  const handleConfirmDeleteNote = async () => {
+    const targetNote = deleteConfirmNote;
+    if (!targetNote) return;
+    setDeleteConfirmNote(null);
+
+    const targetPath = targetNote.path;
+    const targetTitle = targetNote.title;
+    const prevBaseHash = baseHashRef.current;
+
     deletedPathsRef.current.add(targetPath);
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (pendingSaveRef.current?.path === targetPath) {
+      pendingSaveRef.current = null;
+    }
     activeNotePathRef.current = null;
     setActiveNote(null);
+    setConflictState(null);
+
     try {
       await window.workbenchAPI.notes.remove(targetPath);
       pushToast(`已删除「${targetTitle}」`, 'info');
       const next = await loadList();
-      if (next.length > 0) openNote(next[0].path);
+      if (next.length > 0) void openNote(next[0].path);
       bumpNotes();
     } catch (err) {
+      deletedPathsRef.current.delete(targetPath);
+      activeNotePathRef.current = targetNote.path;
+      activeNotePinnedRef.current = targetNote.pinned;
+      baseHashRef.current = prevBaseHash;
+      setActiveNote(targetNote);
+      setDraftTitle(targetNote.title);
+      setDraftTags(targetNote.tags.join(', '));
+      setDraftContent(targetNote.content);
+      setEditorReloadSeq((s) => s + 1);
       pushToast(`删除失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     }
   };
+
+  const saveStatusLabel =
+    saveState === 'saving'
+      ? '正在保存…'
+      : saveState === 'unsaved'
+        ? '待保存…'
+        : saveState === 'conflict'
+          ? '存在冲突，未保存'
+          : '已本地保存';
 
   return (
     <div className="h-full flex overflow-hidden">
@@ -403,7 +839,7 @@ export const NotesView: React.FC = () => {
                     </span>
                   </div>
                   <div className="text-[11px] text-txt-muted line-clamp-2 mt-1 leading-snug">
-                    {n.excerpt || '（空白笔记）'}
+                    {n.excerpt || '空白笔记'}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-txt-muted mt-1.5">
                     <span>{n.folder || '根目录'}</span>
@@ -427,7 +863,7 @@ export const NotesView: React.FC = () => {
                 onChange={(e) => {
                   const val = e.target.value;
                   setDraftTitle(val);
-                  scheduleSave(activeNote.path, val, draftTags, draftContent, activeNote.pinned);
+                  scheduleSave(activeNote.path, val, draftTags, draftContent, activeNotePinnedRef.current);
                 }}
                 placeholder="输入笔记标题…"
                 className="w-full bg-transparent text-lg font-bold text-txt focus:outline-none truncate"
@@ -438,12 +874,18 @@ export const NotesView: React.FC = () => {
                   onChange={(e) => {
                     const val = e.target.value;
                     setDraftTags(val);
-                    scheduleSave(activeNote.path, draftTitle, val, draftContent, activeNote.pinned);
+                    scheduleSave(activeNote.path, draftTitle, val, draftContent, activeNotePinnedRef.current);
                   }}
-                  placeholder="标签（逗号分隔）"
+                  placeholder="添加标签，逗号分隔"
                   className="bg-transparent text-xs text-txt-secondary placeholder:text-txt-muted focus:outline-none min-w-[140px]"
                 />
-                <span className="shrink-0">{saveState === 'saving' ? '正在保存…' : '已本地保存'}</span>
+                <span
+                  className={`shrink-0 ${
+                    saveState === 'conflict' ? 'text-amber-500 font-medium' : ''
+                  }`}
+                >
+                  {saveStatusLabel}
+                </span>
                 <span className="hidden xl:inline truncate opacity-60">{activeNote.path}</span>
               </div>
             </div>
@@ -452,9 +894,12 @@ export const NotesView: React.FC = () => {
               <button
                 type="button"
                 title={activeNote.pinned ? '取消置顶' : '置顶笔记'}
-                onClick={() =>
-                  scheduleSave(activeNote.path, draftTitle, draftTags, draftContent, !activeNote.pinned)
-                }
+                onClick={() => {
+                  const nextPinned = !activeNotePinnedRef.current;
+                  activeNotePinnedRef.current = nextPinned;
+                  setActiveNote((prev) => (prev ? { ...prev, pinned: nextPinned } : prev));
+                  scheduleSave(activeNote.path, draftTitle, draftTags, draftContent, nextPinned);
+                }}
                 className={`p-1.5 rounded-lg transition ${
                   activeNote.pinned ? 'bg-primary-soft text-primary' : 'text-txt-muted hover:bg-hover hover:text-txt'
                 }`}
@@ -464,7 +909,7 @@ export const NotesView: React.FC = () => {
               <button
                 type="button"
                 title="删除笔记"
-                onClick={handleDeleteNote}
+                onClick={() => setDeleteConfirmNote(activeNote)}
                 className="p-1.5 rounded-lg text-txt-muted hover:text-danger hover:bg-hover transition"
               >
                 <Trash2 className="w-4 h-4" />
@@ -485,13 +930,13 @@ export const NotesView: React.FC = () => {
           </div>
 
           <MarkdownEditor
-            noteKey={activeNote.path}
+            noteKey={`${activeNote.path}::${editorReloadSeq}`}
             markdown={draftContent}
             notes={notes}
             diagrams={diagrams}
             onChangeMarkdown={(nextMd) => {
               setDraftContent(nextMd);
-              scheduleSave(activeNote.path, draftTitle, draftTags, nextMd, activeNote.pinned);
+              scheduleSave(activeNote.path, draftTitle, draftTags, nextMd, activeNotePinnedRef.current);
             }}
             onNavigateLink={handleNavigateLink}
             onUploadAsset={(filename, base64) => window.workbenchAPI.notes.saveAsset({ filename, base64 })}
@@ -503,7 +948,6 @@ export const NotesView: React.FC = () => {
           <EmptyState
             icon={<FileText className="w-6 h-6" />}
             title="选择或新建一篇知识笔记"
-            description="支持所见即所得 Markdown、数学公式、代码高亮、学习模板与双向链接。"
             action={
               <button type="button" onClick={() => setNewNoteModalOpen(true)} className="wb-btn-primary">
                 <FilePlus2 className="w-4 h-4" /> 新建笔记
@@ -519,7 +963,7 @@ export const NotesView: React.FC = () => {
           headings={headings}
           outgoingLinks={outgoingLinks}
           backlinks={backlinks}
-          onClickHeading={(text) => setScrollSignal({ text, seq: Date.now() })}
+          onClickHeading={(text, index) => setScrollSignal({ text, index, seq: Date.now() })}
           onNavigateLink={handleNavigateLink}
           onOpenNotePath={openNote}
         />
@@ -529,7 +973,6 @@ export const NotesView: React.FC = () => {
       <Modal
         open={newNoteModalOpen}
         title="新建知识笔记"
-        subtitle="选择一个学习模板快速开始，或创建空白笔记"
         maxWidthClass="max-w-2xl"
         onClose={() => setNewNoteModalOpen(false)}
       >
@@ -549,7 +992,7 @@ export const NotesView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="text-xs text-txt-muted block mb-1">存放文件夹（可选）</label>
+              <label className="text-xs text-txt-muted block mb-1">存放文件夹</label>
               <input
                 value={newNoteFolder}
                 onChange={(e) => setNewNoteFolder(e.target.value)}
@@ -581,7 +1024,6 @@ export const NotesView: React.FC = () => {
                         {tpl.badge}
                       </span>
                     </div>
-                    <p className="text-xs text-txt-muted mt-1">{tpl.description}</p>
                   </button>
                 );
               })}
@@ -626,6 +1068,152 @@ export const NotesView: React.FC = () => {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Delete confirmation modal */}
+      <Modal
+        open={Boolean(deleteConfirmNote)}
+        title="删除笔记"
+        maxWidthClass="max-w-sm"
+        onClose={() => setDeleteConfirmNote(null)}
+      >
+        {deleteConfirmNote && (
+          <div className="space-y-4">
+            <div className="text-sm text-txt">确认删除「{deleteConfirmNote.title}」？</div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmNote(null)}
+                className="wb-btn-outline text-xs py-1.5"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteNote}
+                className="wb-btn bg-danger text-white hover:opacity-90 text-xs py-1.5"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* External modification conflict resolution modal */}
+      <Modal
+        open={Boolean(conflictState)}
+        title="检测到笔记外部变更"
+        maxWidthClass="max-w-4xl"
+        onClose={() => {
+          if (!resolvingConflict) setConflictState(null);
+        }}
+      >
+        {conflictState && conflictDiff && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-txt-secondary">
+              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="font-mono truncate">{conflictState.path}</span>
+            </div>
+
+            {conflictMetaDiffs.length > 0 && (
+              <div className="rounded-xl border border-border bg-elevated/40 px-3.5 py-2.5 space-y-1.5 text-xs">
+                {conflictMetaDiffs.map((m) => (
+                  <div key={m.field} className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-txt-muted w-10 shrink-0">{m.field}</span>
+                    <span className="px-2 py-0.5 rounded bg-primary-soft text-txt">本地：{m.local}</span>
+                    <span className="px-2 py-0.5 rounded bg-amber-500/15 text-txt">磁盘：{m.disk}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-border bg-elevated/40 overflow-hidden flex flex-col">
+                <div className="px-3.5 py-2 border-b border-border flex items-center justify-between text-xs">
+                  <span className="font-semibold text-txt">当前编辑版本</span>
+                  <span className="text-txt-muted truncate max-w-[180px]">
+                    {conflictState.localTitle}
+                  </span>
+                </div>
+                <div className="p-3 max-h-[300px] overflow-auto font-mono text-xs space-y-0.5 leading-relaxed">
+                  {conflictDiff.localMarked.map((row) => (
+                    <div
+                      key={row.key}
+                      className={`px-2 py-0.5 rounded whitespace-pre-wrap break-all ${
+                        row.empty
+                          ? 'opacity-30 select-none'
+                          : row.changed
+                            ? 'bg-primary-soft text-txt'
+                            : 'text-txt-secondary'
+                      }`}
+                    >
+                      <span className="inline-block w-7 text-[10px] text-txt-muted select-none">
+                        {row.lineNo ?? ''}
+                      </span>
+                      {row.text || ' '}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-elevated/40 overflow-hidden flex flex-col">
+                <div className="px-3.5 py-2 border-b border-border flex items-center justify-between text-xs">
+                  <span className="font-semibold text-txt">磁盘最新版本</span>
+                  <span className="text-txt-muted truncate max-w-[180px]">
+                    {conflictState.diskNote.title}
+                  </span>
+                </div>
+                <div className="p-3 max-h-[300px] overflow-auto font-mono text-xs space-y-0.5 leading-relaxed">
+                  {conflictDiff.diskMarked.map((row) => (
+                    <div
+                      key={row.key}
+                      className={`px-2 py-0.5 rounded whitespace-pre-wrap break-all ${
+                        row.empty
+                          ? 'opacity-30 select-none'
+                          : row.changed
+                            ? 'bg-amber-500/15 text-txt'
+                            : 'text-txt-secondary'
+                      }`}
+                    >
+                      <span className="inline-block w-7 text-[10px] text-txt-muted select-none">
+                        {row.lineNo ?? ''}
+                      </span>
+                      {row.text || ' '}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resolvingConflict}
+                onClick={() => handleResolveConflict('use-disk')}
+                className="wb-btn-outline text-xs py-1.5"
+              >
+                采用磁盘版本
+              </button>
+              <button
+                type="button"
+                disabled={resolvingConflict}
+                onClick={() => handleResolveConflict('save-copy')}
+                className="wb-btn-outline text-xs py-1.5 border-primary/40 text-primary bg-primary-soft/60"
+              >
+                <CopyPlus className="w-3.5 h-3.5" /> 另存为冲突副本
+              </button>
+              <button
+                type="button"
+                disabled={resolvingConflict}
+                onClick={() => handleResolveConflict('keep-local')}
+                className="wb-btn-primary text-xs py-1.5"
+              >
+                覆盖为我的版本
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

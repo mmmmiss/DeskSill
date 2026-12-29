@@ -1,9 +1,19 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ipcMain } from 'electron';
 import { getDb } from '../db/database';
 import { parseMarkdownFile, serializeFrontmatter } from '../utils/markdownMeta';
 import { normalizeRelPath, resolveSafeSubPath, sanitizeFileName } from '../workspace';
+
+export function computeNoteHash(raw: string): string {
+  return crypto.createHash('sha256').update(raw, 'utf-8').digest('hex');
+}
+
+function formatConflictStamp(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
 
 interface RawNoteRow {
   path: string;
@@ -60,52 +70,183 @@ function listAllFolders(notesRoot: string): string[] {
   return Array.from(folders).sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
+export function upsertNoteIndexRecord(relPath: string, fullPath: string, raw: string) {
+  const db = getDb();
+  const stat = fs.statSync(fullPath);
+  const parsed = parseMarkdownFile(raw, path.basename(fullPath, '.md'));
+  const folderRaw = normalizeRelPath(path.dirname(relPath));
+  const folder = folderRaw === '.' ? '' : folderRaw;
+  const createdAt = parsed.createdAt || stat.birthtime.toISOString();
+  const updatedAt = parsed.updatedAt || stat.mtime.toISOString();
+
+  db.run(
+    `INSERT OR REPLACE INTO notes_index
+     (path, title, folder, tags_json, pinned, excerpt, word_count, links_json, updated_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      relPath,
+      parsed.title,
+      folder,
+      JSON.stringify(parsed.tags),
+      parsed.pinned ? 1 : 0,
+      parsed.excerpt,
+      parsed.wordCount,
+      JSON.stringify(parsed.links),
+      updatedAt,
+      createdAt,
+    ],
+    true
+  );
+
+  return {
+    path: relPath,
+    title: parsed.title,
+    folder,
+    tags: parsed.tags,
+    pinned: parsed.pinned,
+    excerpt: parsed.excerpt,
+    word_count: parsed.wordCount,
+    links: parsed.links,
+    updated_at: updatedAt,
+    created_at: createdAt,
+    content: parsed.body,
+    frontmatter: parsed.frontmatter,
+    contentHash: computeNoteHash(raw),
+    mtimeMs: stat.mtimeMs,
+  };
+}
+
+export function readNoteDetailFromDisk(notesRootDir: string, relPath: string) {
+  const cleanRel = normalizeRelPath(relPath);
+  const full = resolveSafeSubPath(notesRootDir, cleanRel);
+  if (!fs.existsSync(full)) {
+    throw new Error(`Note not found: ${cleanRel}`);
+  }
+  const raw = fs.readFileSync(full, 'utf-8');
+  const stat = fs.statSync(full);
+  const parsed = parseMarkdownFile(raw, path.basename(full, '.md'));
+  const folderRaw = normalizeRelPath(path.dirname(cleanRel));
+  return {
+    path: cleanRel,
+    title: parsed.title,
+    folder: folderRaw === '.' ? '' : folderRaw,
+    tags: parsed.tags,
+    pinned: parsed.pinned,
+    excerpt: parsed.excerpt,
+    word_count: parsed.wordCount,
+    links: parsed.links,
+    updated_at: parsed.updatedAt || stat.mtime.toISOString(),
+    created_at: parsed.createdAt || stat.birthtime.toISOString(),
+    content: parsed.body,
+    frontmatter: parsed.frontmatter,
+    contentHash: computeNoteHash(raw),
+    mtimeMs: stat.mtimeMs,
+  };
+}
+
+export function saveNoteWithConflictCheck(
+  notesRootDir: string,
+  payload: {
+    path: string;
+    title?: string;
+    tags?: string[];
+    pinned?: boolean;
+    content: string;
+    baseHash?: string;
+    forceOverwrite?: boolean;
+    saveAsConflictCopy?: boolean;
+  }
+) {
+  const relPath = normalizeRelPath(payload.path);
+  const fullPath = resolveSafeSubPath(notesRootDir, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+
+  const now = new Date().toISOString();
+
+  // Save local edits as an independent conflict copy without touching original file
+  if (payload.saveAsConflictCopy) {
+    const dir = path.dirname(fullPath);
+    const stem = path.basename(fullPath, '.md');
+    const stamp = formatConflictStamp();
+    const baseCopyName = `${sanitizeFileName(stem)}-冲突副本-${stamp}`;
+    let fileName = `${baseCopyName}.md`;
+    let counter = 1;
+    while (fs.existsSync(path.join(dir, fileName))) {
+      fileName = `${baseCopyName}-${counter++}.md`;
+    }
+    const copyFullPath = path.join(dir, fileName);
+    const copyRelPath = normalizeRelPath(path.relative(notesRootDir, copyFullPath));
+    const baseTitle = (payload.title || stem).trim() || '未命名笔记';
+    const rawCopy =
+      serializeFrontmatter({
+        title: `${baseTitle} 冲突副本`,
+        tags: payload.tags ?? [],
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+      }) + (payload.content ?? '');
+    const tmpCopy = `${copyFullPath}.tmp`;
+    fs.writeFileSync(tmpCopy, rawCopy, 'utf-8');
+    fs.renameSync(tmpCopy, copyFullPath);
+    return {
+      ...upsertNoteIndexRecord(copyRelPath, copyFullPath, rawCopy),
+      conflict: false as const,
+      diskNote: undefined,
+    };
+  }
+
+  let existingParsed = {
+    title: path.basename(fullPath, '.md'),
+    tags: [] as string[],
+    pinned: false,
+    createdAt: now,
+  };
+
+  if (fs.existsSync(fullPath)) {
+    const diskRaw = fs.readFileSync(fullPath, 'utf-8');
+    const diskHash = computeNoteHash(diskRaw);
+    if (payload.baseHash && !payload.forceOverwrite && diskHash !== payload.baseHash) {
+      const diskNote = upsertNoteIndexRecord(relPath, fullPath, diskRaw);
+      return {
+        ...diskNote,
+        conflict: true as const,
+        diskNote,
+      };
+    }
+    const old = parseMarkdownFile(diskRaw, path.basename(fullPath, '.md'));
+    existingParsed = {
+      title: old.title,
+      tags: old.tags,
+      pinned: old.pinned,
+      createdAt: old.createdAt || now,
+    };
+  }
+
+  const raw =
+    serializeFrontmatter({
+      title: (payload.title ?? existingParsed.title).trim() || '未命名笔记',
+      tags: payload.tags ?? existingParsed.tags,
+      pinned: payload.pinned ?? existingParsed.pinned,
+      createdAt: existingParsed.createdAt,
+      updatedAt: now,
+    }) + (payload.content ?? '');
+
+  const tmp = `${fullPath}.tmp`;
+  fs.writeFileSync(tmp, raw, 'utf-8');
+  fs.renameSync(tmp, fullPath);
+  return {
+    ...upsertNoteIndexRecord(relPath, fullPath, raw),
+    conflict: false as const,
+    diskNote: undefined,
+  };
+}
+
 export function registerNotesIpc(getWorkspacePath: () => string): void {
   const notesRoot = () => path.join(getWorkspacePath(), 'notes');
   const assetsRoot = () => path.join(getWorkspacePath(), 'assets');
 
   function upsertNoteIndex(relPath: string, fullPath: string, raw: string) {
-    const db = getDb();
-    const stat = fs.statSync(fullPath);
-    const parsed = parseMarkdownFile(raw, path.basename(fullPath, '.md'));
-    const folderRaw = normalizeRelPath(path.dirname(relPath));
-    const folder = folderRaw === '.' ? '' : folderRaw;
-    const createdAt = parsed.createdAt || stat.birthtime.toISOString();
-    const updatedAt = parsed.updatedAt || stat.mtime.toISOString();
-
-    db.run(
-      `INSERT OR REPLACE INTO notes_index
-       (path, title, folder, tags_json, pinned, excerpt, word_count, links_json, updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        relPath,
-        parsed.title,
-        folder,
-        JSON.stringify(parsed.tags),
-        parsed.pinned ? 1 : 0,
-        parsed.excerpt,
-        parsed.wordCount,
-        JSON.stringify(parsed.links),
-        updatedAt,
-        createdAt,
-      ],
-      true
-    );
-
-    return {
-      path: relPath,
-      title: parsed.title,
-      folder,
-      tags: parsed.tags,
-      pinned: parsed.pinned,
-      excerpt: parsed.excerpt,
-      word_count: parsed.wordCount,
-      links: parsed.links,
-      updated_at: updatedAt,
-      created_at: createdAt,
-      content: parsed.body,
-      frontmatter: parsed.frontmatter,
-    };
+    return upsertNoteIndexRecord(relPath, fullPath, raw);
   }
 
   ipcMain.handle('notes:list', () => {
@@ -134,29 +275,7 @@ export function registerNotesIpc(getWorkspacePath: () => string): void {
   });
 
   ipcMain.handle('notes:get', (_e, relPath: string) => {
-    const cleanRel = normalizeRelPath(relPath);
-    const full = resolveSafeSubPath(notesRoot(), cleanRel);
-    if (!fs.existsSync(full)) {
-      throw new Error(`Note not found: ${cleanRel}`);
-    }
-    const raw = fs.readFileSync(full, 'utf-8');
-    const stat = fs.statSync(full);
-    const parsed = parseMarkdownFile(raw, path.basename(full, '.md'));
-    const folderRaw = normalizeRelPath(path.dirname(cleanRel));
-    return {
-      path: cleanRel,
-      title: parsed.title,
-      folder: folderRaw === '.' ? '' : folderRaw,
-      tags: parsed.tags,
-      pinned: parsed.pinned,
-      excerpt: parsed.excerpt,
-      word_count: parsed.wordCount,
-      links: parsed.links,
-      updated_at: parsed.updatedAt || stat.mtime.toISOString(),
-      created_at: parsed.createdAt || stat.birthtime.toISOString(),
-      content: parsed.body,
-      frontmatter: parsed.frontmatter,
-    };
+    return readNoteDetailFromDisk(notesRoot(), relPath);
   });
 
   ipcMain.handle(
@@ -207,43 +326,12 @@ export function registerNotesIpc(getWorkspacePath: () => string): void {
         tags?: string[];
         pinned?: boolean;
         content: string;
+        baseHash?: string;
+        forceOverwrite?: boolean;
+        saveAsConflictCopy?: boolean;
       }
     ) => {
-      const root = notesRoot();
-      const relPath = normalizeRelPath(payload.path);
-      const fullPath = resolveSafeSubPath(root, relPath);
-      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-
-      let existingParsed = {
-        title: path.basename(fullPath, '.md'),
-        tags: [] as string[],
-        pinned: false,
-        createdAt: new Date().toISOString(),
-      };
-      if (fs.existsSync(fullPath)) {
-        const old = parseMarkdownFile(fs.readFileSync(fullPath, 'utf-8'), path.basename(fullPath, '.md'));
-        existingParsed = {
-          title: old.title,
-          tags: old.tags,
-          pinned: old.pinned,
-          createdAt: old.createdAt || new Date().toISOString(),
-        };
-      }
-
-      const now = new Date().toISOString();
-      const raw =
-        serializeFrontmatter({
-          title: (payload.title ?? existingParsed.title).trim() || '未命名笔记',
-          tags: payload.tags ?? existingParsed.tags,
-          pinned: payload.pinned ?? existingParsed.pinned,
-          createdAt: existingParsed.createdAt,
-          updatedAt: now,
-        }) + (payload.content ?? '');
-
-      const tmp = `${fullPath}.tmp`;
-      fs.writeFileSync(tmp, raw, 'utf-8');
-      fs.renameSync(tmp, fullPath);
-      return upsertNoteIndex(relPath, fullPath, raw);
+      return saveNoteWithConflictCheck(notesRoot(), payload);
     }
   );
 

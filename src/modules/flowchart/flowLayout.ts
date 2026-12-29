@@ -1,6 +1,54 @@
 import dagre from '@dagrejs/dagre';
 import { toPng, toSvg } from 'html-to-image';
-import type { Edge, Node } from '@xyflow/react';
+import { getNodesBounds, getViewportForBounds, type Edge, type Node } from '@xyflow/react';
+
+function inlineCssVarsOnSvgClone(root: HTMLElement): void {
+  const computed = getComputedStyle(document.documentElement);
+  const resolveVar = (val: string | null): string | null => {
+    if (!val || !val.includes('var(')) return val;
+    return val.replace(/var\((--[^,)]+)(?:,\s*([^)]+))?\)/g, (_m, name, fallback) => {
+      const resolved = computed.getPropertyValue(String(name).trim()).trim();
+      return resolved || (fallback ? String(fallback).trim() : '#64748b');
+    });
+  };
+  root.querySelectorAll('svg *').forEach((el) => {
+    for (const attr of ['fill', 'stroke', 'color']) {
+      const v = el.getAttribute(attr);
+      if (v && v.includes('var(')) {
+        const next = resolveVar(v);
+        if (next) el.setAttribute(attr, next);
+      }
+    }
+  });
+}
+
+function getExportTarget(el: HTMLElement, nodes: Node[]): {
+  target: HTMLElement;
+  width: number;
+  height: number;
+  style?: Record<string, string>;
+} {
+  const viewportEl = el.querySelector('.react-flow__viewport') as HTMLElement | null;
+  if (!viewportEl || nodes.length === 0) {
+    return { target: el, width: Math.max(300, el.clientWidth), height: Math.max(200, el.clientHeight) };
+  }
+  const bounds = getNodesBounds(nodes);
+  const pad = 48;
+  const width = Math.max(400, Math.ceil(bounds.width + pad * 2));
+  const height = Math.max(300, Math.ceil(bounds.height + pad * 2));
+  const vp = getViewportForBounds(bounds, width, height, 0.2, 2, pad / Math.max(width, height));
+  return {
+    target: viewportEl,
+    width,
+    height,
+    style: {
+      width: `${width}px`,
+      height: `${height}px`,
+      transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})`,
+      transformOrigin: '0 0',
+    },
+  };
+}
 
 export function autoLayoutFlow(
   nodes: Node[],
@@ -54,10 +102,22 @@ export function autoLayoutFlow(
   return { nodes: nextNodes, edges };
 }
 
-export async function exportFlowElementPng(el: HTMLElement, filename: string, bgColor: string): Promise<void> {
-  const dataUrl = await toPng(el, {
+export async function exportFlowElementPng(
+  el: HTMLElement,
+  filename: string,
+  bgColor: string,
+  nodes: Node[] = []
+): Promise<void> {
+  const { target, width, height, style } = getExportTarget(el, nodes);
+  const clonedRoot = target === el ? null : target;
+  void clonedRoot;
+  inlineCssVarsOnSvgClone(el);
+  const dataUrl = await toPng(target, {
     backgroundColor: bgColor,
-    pixelRatio: 2,
+    width,
+    height,
+    style,
+    pixelRatio: Math.min(2, 12000 / Math.max(1, width, height)),
     filter: (node) => {
       if (!(node instanceof HTMLElement)) return true;
       return !node.classList.contains('react-flow__controls') && !node.classList.contains('react-flow__minimap');
@@ -69,9 +129,19 @@ export async function exportFlowElementPng(el: HTMLElement, filename: string, bg
   a.click();
 }
 
-export async function exportFlowElementSvg(el: HTMLElement, filename: string, bgColor: string): Promise<void> {
-  const dataUrl = await toSvg(el, {
+export async function exportFlowElementSvg(
+  el: HTMLElement,
+  filename: string,
+  bgColor: string,
+  nodes: Node[] = []
+): Promise<void> {
+  const { target, width, height, style } = getExportTarget(el, nodes);
+  inlineCssVarsOnSvgClone(el);
+  const dataUrl = await toSvg(target, {
     backgroundColor: bgColor,
+    width,
+    height,
+    style,
     filter: (node) => {
       if (!(node instanceof HTMLElement)) return true;
       return !node.classList.contains('react-flow__controls') && !node.classList.contains('react-flow__minimap');

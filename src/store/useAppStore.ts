@@ -19,10 +19,16 @@ import type {
 } from '../types/workbench';
 import { useFocusMusicStore } from './useFocusMusicStore';
 
+interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 interface ToastMessage {
   id: string;
   text: string;
   kind: 'info' | 'success' | 'error';
+  action?: ToastAction;
 }
 
 interface AppState {
@@ -70,11 +76,16 @@ interface AppState {
   refreshPlugins: () => Promise<void>;
   toggleBuiltinModule: (id: BuiltinToggleableModuleId, enabled: boolean) => Promise<void>;
   moveBuiltinModule: (id: BuiltinToggleableModuleId, direction: 'up' | 'down') => Promise<void>;
+  reorderBuiltinModules: (orderedIds: BuiltinToggleableModuleId[]) => Promise<void>;
   resetBuiltinModules: () => Promise<void>;
   updateDashboard: (patch: Partial<DashboardSettings>) => Promise<void>;
   togglePluginOnDashboard: (pluginId: string, pinned?: boolean) => Promise<void>;
   resetDashboardLayout: () => Promise<void>;
-  pushToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
+  pushToast: (
+    text: string,
+    kind?: 'info' | 'success' | 'error',
+    options?: { action?: ToastAction; durationMs?: number }
+  ) => void;
   dismissToast: (id: string) => void;
   setUpdateModalOpen: (open: boolean) => void;
   checkForUpdates: (manual?: boolean) => Promise<void>;
@@ -116,6 +127,8 @@ function applyThemeToDom(effective: 'light' | 'dark', accent: AccentPreset = 'sk
   window.workbenchAPI?.system.updateWindowTheme(effective === 'dark');
 }
 
+let dashboardToggleQueue: Promise<void> = Promise.resolve();
+
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   activeModule: 'dashboard',
@@ -149,26 +162,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const cfg = await window.workbenchAPI.system.getConfig();
       const effective = resolveEffectiveTheme(cfg.theme);
       applyThemeToDom(effective, cfg.accentColor || 'sky');
-      const [floatOpen, focusOpen, plugins, isMax, wps, snds, dnd, updState] = await Promise.all([
-        window.workbenchAPI.system.isFloatingTimerOpen(),
-        window.workbenchAPI.system.isFocusScreenOpen(),
+      const [plugins, isMax] = await Promise.all([
         window.workbenchAPI.plugins.list(),
         window.workbenchAPI.system.windowIsMaximized?.() ?? Promise.resolve(false),
-        window.workbenchAPI.wallpapers.list().catch(() => []),
-        window.workbenchAPI.wallpapers.listSounds().catch(() => []),
-        window.workbenchAPI.system.getDndStatus?.().catch(() => ({
-          enabled: false,
-          supported: true,
-          platform: 'win32',
-          mutedApps: [],
-        })) ??
-          Promise.resolve({
-            enabled: false,
-            supported: true,
-            platform: 'win32',
-            mutedApps: [],
-          }),
-        window.workbenchAPI.updater?.getState?.().catch(() => null) ?? Promise.resolve(null),
       ]);
       for (const unsub of ipcUnsubs) {
         try {
@@ -182,6 +178,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (typeof fn === 'function') ipcUnsubs.push(fn);
       };
       register(
+        window.workbenchAPI.system.onFloatingTimerChanged?.((open) => {
+          set({ floatingTimerOpen: open });
+        })
+      );
+      register(
         window.workbenchAPI.system.onDndChanged?.((nextDnd) => {
           set((s) => ({
             dndStatus: nextDnd,
@@ -189,6 +190,24 @@ export const useAppStore = create<AppState>((set, get) => ({
           }));
         })
       );
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onMediaChange = () => {
+          const cur = get().config;
+          if (cur?.theme === 'system') {
+            const nextEffective = mq.matches ? 'dark' : 'light';
+            applyThemeToDom(nextEffective, cur.accentColor || 'sky');
+            set({ effectiveTheme: nextEffective });
+          }
+        };
+        if (typeof mq.addEventListener === 'function') {
+          mq.addEventListener('change', onMediaChange);
+          register(() => mq.removeEventListener('change', onMediaChange));
+        } else if (typeof mq.addListener === 'function') {
+          mq.addListener(onMediaChange);
+          register(() => mq.removeListener(onMediaChange));
+        }
+      }
       register(
         window.workbenchAPI.system.onFocusScreenClosed(() => {
           set({ focusScreenOpen: false, isImmersive: false });
@@ -229,25 +248,43 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         config: cfg,
         effectiveTheme: effective,
-        floatingTimerOpen: floatOpen,
-        focusScreenOpen: focusOpen,
-        isImmersive: focusOpen,
         windowMaximized: Boolean(isMax),
-        dndStatus: dnd,
-        customWallpapers: wps || [],
-        customSounds: snds || [],
         plugins,
-        updateState: updState,
         initialized: true,
       });
       useFocusMusicStore.getState().hydrateFromConfig(cfg.focusScreen);
+
+      // Hydrate secondary runtime state in background so initial splash screen unblocks immediately
+      Promise.all([
+        window.workbenchAPI.system.isFloatingTimerOpen().catch(() => false),
+        window.workbenchAPI.system.isFocusScreenOpen().catch(() => false),
+        window.workbenchAPI.wallpapers.list().catch(() => []),
+        window.workbenchAPI.wallpapers.listSounds().catch(() => []),
+        window.workbenchAPI.system.getDndStatus?.().catch(() => null) ?? Promise.resolve(null),
+        window.workbenchAPI.updater?.getState?.().catch(() => null) ?? Promise.resolve(null),
+      ]).then(([floatOpen, focusOpen, wps, snds, dnd, updState]) => {
+        set((s) => ({
+          floatingTimerOpen: Boolean(floatOpen),
+          focusScreenOpen: Boolean(focusOpen),
+          isImmersive: Boolean(focusOpen),
+          customWallpapers: wps || [],
+          customSounds: snds || [],
+          dndStatus: dnd || s.dndStatus,
+          updateState: updState ?? s.updateState,
+        }));
+      });
     } catch (err) {
       console.error('Failed to init app store:', err);
       set({ initialized: true });
     }
   },
 
-  setActiveModule: (module) => set({ activeModule: module }),
+  setActiveModule: (module) => {
+    if (get().isImmersive && module !== 'pomodoro') {
+      get().closeFocusScreen().catch(() => {});
+    }
+    set({ activeModule: module });
+  },
 
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
@@ -298,6 +335,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   navigateTo: (nav) => {
+    if (get().isImmersive && nav.module !== 'pomodoro') {
+      get().closeFocusScreen().catch(() => {});
+    }
     set({
       activeModule: nav.module,
       pendingNavigation: nav,
@@ -323,8 +363,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   closeFocusScreen: async () => {
-    await window.workbenchAPI.system.closeFocusScreen();
     set({ focusScreenOpen: false, isImmersive: false });
+    try {
+      await window.workbenchAPI.system.closeFocusScreen();
+    } catch {
+      // ignore IPC close failure
+    }
   },
 
   setScenePickerOpen: (open) => set({ scenePickerOpen: open }),
@@ -356,7 +400,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                 status.mutedApps.length > 4 ? ` 等 ${status.mutedApps.length} 个应用` : ''
               }`
             : '已拦截外部应用新提示音';
-        get().pushToast(`已开启勿扰模式（${summary}）`, 'success');
+        get().pushToast(`已开启勿扰模式 · ${summary}`, 'success');
       } else {
         get().pushToast('已关闭勿扰模式，其他应用声音已恢复', 'info');
       }
@@ -377,8 +421,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   refreshPlugins: async () => {
-    const plugins = await window.workbenchAPI.plugins.list();
-    set({ plugins });
+    const [plugins, cfg] = await Promise.all([
+      window.workbenchAPI.plugins.list(),
+      window.workbenchAPI.system.getConfig().catch(() => null),
+    ]);
+    if (cfg) {
+      const effective = resolveEffectiveTheme(cfg.theme);
+      applyThemeToDom(effective, cfg.accentColor || 'sky');
+      set({ plugins, config: cfg, effectiveTheme: effective });
+    } else {
+      set({ plugins });
+    }
     const active = get().activeModule;
     if (active.startsWith('plugin:')) {
       const id = active.slice('plugin:'.length);
@@ -418,6 +471,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ config: updated });
   },
 
+  reorderBuiltinModules: async (orderedIds) => {
+    const updated = await window.workbenchAPI.system.updateConfig({
+      enabledModules: orderedIds,
+    });
+    set({ config: updated });
+  },
+
   resetBuiltinModules: async () => {
     const updated = await window.workbenchAPI.system.updateConfig({
       enabledModules: [...DEFAULT_ENABLED_BUILTIN_MODULES],
@@ -441,39 +501,44 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ config: updated });
   },
 
-  togglePluginOnDashboard: async (pluginId, pinned) => {
-    const cfg = get().config;
-    if (!cfg) return;
-    const targetId = `plugin:${pluginId}` as const;
-    const plugin = get().plugins.find((p) => p.manifest.id === pluginId);
-    const current: DashboardSettings = cfg.dashboard || {
-      showKpi: DEFAULT_DASHBOARD_SETTINGS.showKpi,
-      cards: DEFAULT_DASHBOARD_SETTINGS.cards.map((c) => ({ ...c })),
-    };
-    const existing = current.cards.find((c) => c.id === targetId);
-    const nextVisible = pinned !== undefined ? pinned : !(existing?.visible ?? false);
-    let nextCards: DashboardCardConfig[];
-    if (existing) {
-      nextCards = current.cards.map((c) =>
-        c.id === targetId ? { ...c, visible: nextVisible } : c
+  togglePluginOnDashboard: (pluginId, pinned) => {
+    const run = async () => {
+      const cfg = get().config;
+      if (!cfg) return;
+      const targetId = `plugin:${pluginId}` as const;
+      const plugin = get().plugins.find((p) => p.manifest.id === pluginId);
+      const current: DashboardSettings = cfg.dashboard || {
+        showKpi: DEFAULT_DASHBOARD_SETTINGS.showKpi,
+        cards: DEFAULT_DASHBOARD_SETTINGS.cards.map((c) => ({ ...c })),
+      };
+      const existing = current.cards.find((c) => c.id === targetId);
+      const nextVisible = pinned !== undefined ? pinned : !(existing?.visible ?? false);
+      let nextCards: DashboardCardConfig[];
+      if (existing) {
+        nextCards = current.cards.map((c) =>
+          c.id === targetId ? { ...c, visible: nextVisible } : c
+        );
+      } else {
+        nextCards = [
+          ...current.cards,
+          {
+            id: targetId,
+            visible: nextVisible,
+            span: plugin?.manifest.widget?.defaultSpan ?? 6,
+            rows: plugin?.manifest.widget?.defaultRows ?? 1,
+          },
+        ];
+      }
+      await get().updateDashboard({ cards: nextCards });
+      const name = plugin?.manifest.name || pluginId;
+      get().pushToast(
+        nextVisible ? `已将「${name}」放到工作台首页` : `已从首页移除「${name}」`,
+        nextVisible ? 'success' : 'info'
       );
-    } else {
-      nextCards = [
-        ...current.cards,
-        {
-          id: targetId,
-          visible: nextVisible,
-          span: plugin?.manifest.widget?.defaultSpan ?? 6,
-          rows: plugin?.manifest.widget?.defaultRows ?? 1,
-        },
-      ];
-    }
-    await get().updateDashboard({ cards: nextCards });
-    const name = plugin?.manifest.name || pluginId;
-    get().pushToast(
-      nextVisible ? `已将「${name}」放到工作台首页` : `已从首页移除「${name}」（不会卸载插件）`,
-      nextVisible ? 'success' : 'info'
-    );
+    };
+    const next = dashboardToggleQueue.then(run, run);
+    dashboardToggleQueue = next.catch(() => {});
+    return next;
   },
 
   resetDashboardLayout: async () => {
@@ -484,12 +549,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().pushToast('已恢复默认首页布局', 'success');
   },
 
-  pushToast: (text, kind = 'info') => {
+  pushToast: (text, kind = 'info', options) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, kind }] }));
+    const durationMs = options?.durationMs ?? (options?.action ? 5000 : 3200);
+    set((s) => ({
+      toasts: [...s.toasts.slice(-1), { id, text, kind, action: options?.action }],
+    }));
     setTimeout(() => {
       get().dismissToast(id);
-    }, 3000);
+    }, durationMs);
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),

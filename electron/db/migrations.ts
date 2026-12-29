@@ -114,4 +114,63 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_plugin_kv_plugin ON plugin_kv(plugin_id);
     `,
   },
+  {
+    version: 3,
+    name: 'todo_long_term_goals',
+    sql: `
+      CREATE TABLE IF NOT EXISTS todo_goals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT '学习',
+        current_value INTEGER NOT NULL DEFAULT 0,
+        target_value INTEGER NOT NULL DEFAULT 100,
+        unit TEXT NOT NULL DEFAULT '题',
+        step INTEGER NOT NULL DEFAULT 1,
+        daily_target INTEGER NOT NULL DEFAULT 0,
+        deadline TEXT,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        completed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS todo_goal_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        goal_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        delta INTEGER NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (goal_id) REFERENCES todo_goals(id) ON DELETE CASCADE
+      );
+
+      ALTER TABLE todos ADD COLUMN goal_id INTEGER;
+      ALTER TABLE todos ADD COLUMN goal_increment INTEGER NOT NULL DEFAULT 1;
+
+      CREATE INDEX IF NOT EXISTS idx_todo_goals_status ON todo_goals(status);
+      CREATE INDEX IF NOT EXISTS idx_todo_goals_pinned ON todo_goals(pinned);
+      CREATE INDEX IF NOT EXISTS idx_todo_goal_logs_goal_date ON todo_goal_logs(goal_id, date);
+      CREATE INDEX IF NOT EXISTS idx_todos_goal ON todos(goal_id);
+    `,
+  },
+  {
+    version: 4,
+    name: 'todo_goal_auto_daily',
+    sql: `
+      ALTER TABLE todo_goals ADD COLUMN auto_daily INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE todo_goals ADD COLUMN last_auto_date TEXT;
+    `,
+  },
+  {
+    version: 5,
+    name: 'todo_goal_plans_v2',
+    sql: `
+      ALTER TABLE todo_goals ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+      ALTER TABLE todo_goals ADD COLUMN duration_text TEXT NOT NULL DEFAULT '';
+      ALTER TABLE todo_goals ADD COLUMN progress_mode TEXT NOT NULL DEFAULT 'count';
+      UPDATE todo_goals SET status = 'not_started' WHERE status = 'active' AND current_value = 0;
+    `,
+  },
 ];

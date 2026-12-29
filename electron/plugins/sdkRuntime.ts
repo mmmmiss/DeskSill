@@ -79,7 +79,7 @@ export function buildPluginThemeInitMarkup(
   const modeScript = isDark
     ? `<script>document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';document.documentElement.dataset.desksillMode='${modeVal}';</script>`
     : `<script>document.documentElement.style.colorScheme='light';document.documentElement.dataset.desksillMode='${modeVal}';</script>`;
-  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}html,body{min-height:100%;background-color:var(--bg-app,${bg});color:var(--text-primary,${vars['--text-primary']});}${widgetCss}</style>${modeScript}`;
+  return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}[hidden]{display:none!important;}html,body{min-height:100%;background-color:var(--bg-app,${bg});color:var(--text-primary,${vars['--text-primary']});}${widgetCss}</style>${modeScript}`;
 }
 
 export function injectPluginHtmlHead(
@@ -97,8 +97,8 @@ export function injectPluginHtmlHead(
   }
   if (parts.length === 0) return html;
   const injectBlock = parts.join('\n');
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (m) => `${m}\n${injectBlock}`);
+  if (/<head(?:\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}\n${injectBlock}`);
   }
   return `${injectBlock}\n${html}`;
 }
@@ -113,13 +113,18 @@ export function getPluginSdkScript(): string {
 
   var pending = new Map();
   var themeListeners = [];
-  var currentTheme = { mode: 'light', accent: 'sky', vars: {} };
   var reqCounter = 1;
   var pluginMode = 'full';
+  var initialMode = 'light';
+  var initialAccent = 'sky';
   try {
     var qs = new URLSearchParams(window.location.search);
     if (qs.get('_m') === 'widget') pluginMode = 'widget';
+    if (qs.get('_t') === 'dark') initialMode = 'dark';
+    var qa = qs.get('_a');
+    if (qa === 'sky' || qa === 'indigo' || qa === 'emerald') initialAccent = qa;
   } catch (e) {}
+  var currentTheme = { mode: initialMode, accent: initialAccent, vars: {} };
   document.documentElement.dataset.desksillMode = pluginMode;
 
   function applyThemeVars(theme) {
@@ -144,8 +149,9 @@ export function getPluginSdkScript(): string {
         root.style.setProperty('--bg-app', String(theme.vars['--bg-card']));
       }
     }
-    for (var j = 0; j < themeListeners.length; j++) {
-      try { themeListeners[j](theme); } catch (e) {}
+    var listeners = themeListeners.slice();
+    for (var j = 0; j < listeners.length; j++) {
+      try { listeners[j](theme); } catch (e) {}
     }
   }
 
@@ -169,6 +175,7 @@ export function getPluginSdkScript(): string {
   }
 
   window.addEventListener('message', function (event) {
+    if (event.source !== window.parent) return;
     var data = event.data;
     if (!data || (!data.__desksill && !data.__studydesk)) return;
     if (data.type === 'theme-update') {
@@ -230,6 +237,7 @@ export function getPluginSdkScript(): string {
     },
     notes: {
       list: function () { return callHost('notes.list', {}); },
+      get: function (path) { return callHost('notes.get', { path: path }); },
       create: function (payload) { return callHost('notes.create', payload || {}); }
     },
     pomodoro: {

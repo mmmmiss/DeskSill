@@ -200,6 +200,30 @@ export interface PluginBundlePayload {
   files: Record<string, string>;
 }
 
+export interface OfficialPluginCatalogItem {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  icon: string;
+  widget?: PluginWidgetConfig;
+  permissions: PluginPermission[];
+  zipPath: string;
+  zipUrl: string;
+  mirrorZipUrl?: string;
+  sha256?: string;
+  sizeBytes?: number;
+}
+
+export interface OfficialPluginCatalogResult {
+  ok: boolean;
+  repoUrl: string;
+  sourceLabel?: string;
+  plugins: OfficialPluginCatalogItem[];
+  error?: string;
+}
+
 export interface CustomWallpaper {
   id: string;
   name: string;
@@ -273,6 +297,48 @@ export interface TodoSubtask {
   created_at: string;
 }
 
+export type TodoGoalStatus = 'not_started' | 'active' | 'completed' | 'archived';
+
+export interface TodoGoalLog {
+  id: number;
+  goal_id: number;
+  date: string;
+  delta: number;
+  note: string;
+  created_at: string;
+}
+
+export interface TodoGoal {
+  id: number;
+  title: string;
+  category: string;
+  notes: string;
+  duration_text: string;
+  progress_mode: 'percent' | 'count';
+  current_value: number;
+  target_value: number;
+  unit: string;
+  step: number;
+  daily_target: number;
+  deadline: string | null;
+  pinned: number; // 0 | 1
+  auto_daily: number; // 0 | 1
+  last_auto_date: string | null;
+  has_today_todo: boolean;
+  status: TodoGoalStatus;
+  sort_order: number;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  progress: number; // 0 - 100
+  remaining: number;
+  today_delta: number;
+  recent_7d_delta: number;
+  estimated_days_left: number | null;
+  estimated_finish_date: string | null;
+  required_daily_for_deadline: number | null;
+}
+
 export interface TodoItem {
   id: number;
   title: string;
@@ -286,6 +352,10 @@ export interface TodoItem {
   actual_pomodoros: number;
   actual_minutes: number;
   linked_note_path: string | null;
+  goal_id: number | null;
+  goal_increment: number;
+  goal_title?: string | null;
+  goal_unit?: string | null;
   sort_order: number;
   completed_at: string | null;
   created_at: string;
@@ -317,6 +387,25 @@ export interface TodoStats {
     total: number;
     done: number;
   }>;
+  goals: {
+    total: number;
+    active: number;
+    completed: number;
+    avgProgress: number;
+    todayLogsCount: number;
+    items: Array<{
+      id: number;
+      title: string;
+      category: string;
+      current_value: number;
+      target_value: number;
+      unit: string;
+      progress: number;
+      today_delta: number;
+      recent_7d_delta: number;
+      status: 'active' | 'completed' | 'archived';
+    }>;
+  };
 }
 
 export interface PomodoroSession {
@@ -369,6 +458,10 @@ export interface NoteMeta {
 export interface NoteDetail extends NoteMeta {
   content: string; // raw markdown body (without frontmatter)
   frontmatter: Record<string, unknown>;
+  contentHash?: string;
+  mtimeMs?: number;
+  conflict?: boolean;
+  diskNote?: NoteDetail;
 }
 
 export interface BacklinkItem {
@@ -428,6 +521,7 @@ export interface FlowNodeItem {
   data: FlowNodeData;
   width?: number;
   height?: number;
+  zIndex?: number;
   style?: Record<string, string | number>;
 }
 
@@ -490,6 +584,16 @@ export interface BackupResult {
   sizeBytes?: number;
 }
 
+export interface RestoreBackupResult {
+  canceled?: boolean;
+  ok?: boolean;
+  error?: string;
+  restoredFiles?: number;
+  preBackupPath?: string;
+  notes?: number;
+  diagrams?: number;
+}
+
 export interface WorkbenchAPI {
   system: {
     getConfig: () => Promise<AppConfig>;
@@ -498,6 +602,7 @@ export interface WorkbenchAPI {
     openWorkspaceDir: () => Promise<void>;
     openExternalUrl: (url: string) => Promise<void>;
     exportBackupZip: () => Promise<BackupResult>;
+    restoreBackupZip: () => Promise<RestoreBackupResult>;
     reindexWorkspace: () => Promise<{ notes: number; diagrams: number }>;
     getAppInfo: () => Promise<{
       version: string;
@@ -509,6 +614,7 @@ export interface WorkbenchAPI {
     notify: (title: string, body: string) => Promise<void>;
     toggleFloatingTimer: (show?: boolean) => Promise<boolean>;
     isFloatingTimerOpen: () => Promise<boolean>;
+    onFloatingTimerChanged: (cb: (open: boolean) => void) => () => void;
     openFocusScreen: () => Promise<boolean>;
     closeFocusScreen: () => Promise<void>;
     isFocusScreenOpen: () => Promise<boolean>;
@@ -562,7 +668,15 @@ export interface WorkbenchAPI {
       due_date?: string | null;
       estimated_pomodoros?: number;
       linked_note_path?: string | null;
+      goal_id?: number | null;
+      goal_increment?: number;
       subtasks?: string[];
+      status?: 'todo' | 'done';
+      completed_at?: string | null;
+      actual_pomodoros?: number;
+      actual_minutes?: number;
+      subtasks_with_state?: Array<{ title: string; done: boolean }>;
+      skipGoalSync?: boolean;
     }) => Promise<TodoItem>;
     update: (
       id: number,
@@ -576,15 +690,62 @@ export interface WorkbenchAPI {
         status: 'todo' | 'done';
         estimated_pomodoros: number;
         linked_note_path: string | null;
+        goal_id: number | null;
+        goal_increment: number;
         sort_order: number;
       }>
     ) => Promise<TodoItem>;
     remove: (id: number) => Promise<void>;
+    clearCompleted: () => Promise<{ deletedCount: number }>;
     addSubtask: (todoId: number, title: string) => Promise<TodoItem>;
     toggleSubtask: (subtaskId: number, done: boolean) => Promise<TodoItem>;
     deleteSubtask: (subtaskId: number) => Promise<TodoItem>;
     updateSubtaskTitle: (subtaskId: number, title: string) => Promise<TodoItem>;
     getStats: (days?: number) => Promise<TodoStats>;
+    listGoals: () => Promise<TodoGoal[]>;
+    listGoalLogs: (goalId: number) => Promise<TodoGoalLog[]>;
+    createGoal: (payload: {
+      title: string;
+      category?: string;
+      notes?: string;
+      duration_text?: string;
+      progress_mode?: 'percent' | 'count';
+      status?: 'not_started' | 'active' | 'completed';
+      current_value?: number;
+      target_value: number;
+      unit?: string;
+      step?: number;
+      daily_target?: number;
+      deadline?: string | null;
+      pinned?: boolean | number;
+      auto_daily?: boolean | number;
+    }) => Promise<TodoGoal>;
+    updateGoal: (
+      id: number,
+      patch: Partial<{
+        title: string;
+        category: string;
+        notes: string;
+        duration_text: string;
+        progress_mode: 'percent' | 'count';
+        current_value: number;
+        target_value: number;
+        unit: string;
+        step: number;
+        daily_target: number;
+        deadline: string | null;
+        pinned: boolean | number;
+        auto_daily: boolean | number;
+        status: TodoGoalStatus;
+        sort_order: number;
+      }>
+    ) => Promise<TodoGoal>;
+    advanceGoal: (id: number, delta: number, note?: string) => Promise<TodoGoal>;
+    removeGoal: (id: number) => Promise<void>;
+    spawnDailyTodo: (goalId: number) => Promise<TodoItem>;
+    spawnAllDailyTodos: () => Promise<{ createdCount: number; skippedCount: number }>;
+    syncAutoDailyTodos: () => Promise<{ createdCount: number }>;
+    setAllAutoDaily: (enabled: boolean) => Promise<TodoGoal[]>;
   };
   notes: {
     list: () => Promise<NoteMeta[]>;
@@ -595,6 +756,9 @@ export interface WorkbenchAPI {
       tags?: string[];
       pinned?: boolean;
       content: string;
+      baseHash?: string;
+      forceOverwrite?: boolean;
+      saveAsConflictCopy?: boolean;
     }) => Promise<NoteDetail>;
     create: (payload: {
       folder?: string;
@@ -630,7 +794,13 @@ export interface WorkbenchAPI {
     installFromZip: () => Promise<{ canceled?: boolean; plugin?: InstalledPlugin; error?: string }>;
     installFromBundle: (bundle: PluginBundlePayload) => Promise<{ plugin?: InstalledPlugin; error?: string }>;
     installExample: (id: string) => Promise<{ plugin?: InstalledPlugin; error?: string }>;
-    uninstall: (id: string) => Promise<void>;
+    fetchCatalog: () => Promise<OfficialPluginCatalogResult>;
+    installFromCatalog: (item: {
+      id: string;
+      zipPath: string;
+      sha256?: string;
+    }) => Promise<{ plugin?: InstalledPlugin; sourceLabel?: string; error?: string }>;
+    uninstall: (id: string, options?: { purgeData?: boolean }) => Promise<void>;
     openFolder: (id?: string) => Promise<void>;
     kvGet: (pluginId: string, key: string) => Promise<unknown>;
     kvSet: (pluginId: string, key: string, value: unknown) => Promise<void>;

@@ -156,18 +156,18 @@ export const DatabaseNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const fill = d.fill || 'var(--bg-card)';
   const stroke = selected ? 'var(--accent)' : d.stroke || '#10b981';
   return (
-    <div className="relative w-[158px] h-[72px] flex items-center justify-center">
-      <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 158 72">
+    <div className="relative w-[176px] h-[78px] flex items-center justify-center">
+      <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 176 78">
         <path
-          d="M 4 14 A 75 11 0 0 0 154 14 L 154 58 A 75 11 0 0 1 4 58 Z"
+          d="M 4 14 A 84 11 0 0 0 172 14 L 172 64 A 84 11 0 0 1 4 64 Z"
           fill={fill}
           stroke={stroke}
           strokeWidth={2}
         />
-        <ellipse cx="79" cy="14" rx="75" ry="11" fill={fill} stroke={stroke} strokeWidth={2} />
+        <ellipse cx="88" cy="14" rx="84" ry="11" fill={fill} stroke={stroke} strokeWidth={2} />
       </svg>
       <FourHandles />
-      <div className="relative z-10 pt-3 px-2">
+      <div className="relative z-10 pt-3.5 px-4 text-center leading-tight">
         <EditableLabel id={id} label={String(d.label || '数据存储')} color={d.textColor} />
       </div>
     </div>
@@ -178,14 +178,22 @@ export const NoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const d = data as FlowNodeData;
   return (
     <div
-      style={{
-        background: d.fill || '#fef9c3',
-        borderColor: selected ? 'var(--accent)' : d.stroke || '#eab308',
-      }}
-      className="min-w-[140px] min-h-[54px] px-3 py-2 rounded-lg border border-dashed flex items-center justify-center"
+      style={
+        d.fill
+          ? {
+              background: d.fill,
+              borderColor: selected ? 'var(--accent)' : d.stroke || '#eab308',
+            }
+          : selected
+            ? { borderColor: 'var(--accent)' }
+            : undefined
+      }
+      className={`min-w-[140px] min-h-[54px] px-3 py-2 rounded-lg border border-dashed flex items-center justify-center ${
+        d.fill ? '' : 'bg-amber-100/90 border-amber-400 text-amber-950 dark:bg-amber-950/70 dark:border-amber-700/60 dark:text-amber-100'
+      }`}
     >
       <FourHandles />
-      <EditableLabel id={id} label={String(d.label || '注释说明')} color={d.textColor || '#422006'} />
+      <EditableLabel id={id} label={String(d.label || '注释说明')} color={d.textColor} />
     </div>
   );
 };

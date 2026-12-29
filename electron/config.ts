@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
+import { writeFileAtomicSync } from './utils/atomicWrite';
 
 export type BuiltinToggleableModuleId =
   | 'checkin'
@@ -422,79 +423,201 @@ function tryMigrateLegacyConfigFile(targetCfgPath: string): boolean {
   }
 }
 
+interface ConfigCacheEntry {
+  filePath: string;
+  mtimeMs: number;
+  size: number;
+  config: AppConfig;
+}
+
+let configCache: ConfigCacheEntry | null = null;
+
+export function clearConfigCache(): void {
+  configCache = null;
+}
+
+function cloneConfig(cfg: AppConfig): AppConfig {
+  return {
+    ...cfg,
+    enabledModules: [...cfg.enabledModules],
+    disabledPlugins: [...cfg.disabledPlugins],
+    pomodoro: { ...cfg.pomodoro },
+    focusScreen: { ...cfg.focusScreen },
+    dashboard: {
+      showKpi: cfg.dashboard.showKpi,
+      cards: cfg.dashboard.cards.map((c) => ({ ...c })),
+    },
+    updates: { ...cfg.updates },
+  };
+}
+
+function backupCorruptConfigFile(cfgPath: string): void {
+  try {
+    if (fs.existsSync(cfgPath)) {
+      const backupPath = `${cfgPath}.corrupt.${Date.now()}.bak`;
+      fs.copyFileSync(cfgPath, backupPath);
+    }
+  } catch {
+    // ignore backup errors
+  }
+}
+
+function sleepBriefSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // fallback
+    }
+  }
+}
+
+function readConfigTextWithRetry(cfgPath: string): string {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return fs.readFileSync(cfgPath, 'utf-8');
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') {
+        lastErr = err;
+        if (attempt < 3) sleepBriefSync(20 * attempt);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 export function loadConfig(): AppConfig {
   const defaults = getDefaultConfig();
   const cfgPath = getConfigFilePath();
-  if (!fs.existsSync(cfgPath)) {
-    const migratedLegacy = tryMigrateLegacyConfigFile(cfgPath);
-    if (!migratedLegacy) {
-      saveConfig(defaults);
-      return defaults;
-    }
-  }
+
+  let stat: fs.Stats | null = null;
   try {
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<AppConfig>;
-    const { focusScreen, migrated } = migrateFocusScreenSettings(
-      raw.focusScreen,
-      defaults.focusScreen
-    );
-    const sanitizedAccent = sanitizeAccentColor(raw.accentColor);
-    const accentMigrated = raw.accentColor !== undefined && raw.accentColor !== sanitizedAccent;
-    const dashboardMigrated = raw.dashboard === undefined;
-    const updatesMigrated = raw.updates === undefined;
-    const merged: AppConfig = {
-      ...defaults,
-      ...raw,
-      accentColor: sanitizedAccent,
-      enabledModules: Array.isArray(raw.enabledModules)
-        ? sanitizeEnabledModules(raw.enabledModules)
-        : [...defaults.enabledModules],
-      disabledPlugins: Array.isArray(raw.disabledPlugins)
-        ? raw.disabledPlugins.filter((id): id is string => typeof id === 'string')
-        : [],
-      pomodoro: {
-        ...defaults.pomodoro,
-        ...(raw.pomodoro || {}),
-      },
-      focusScreen,
-      dashboard: sanitizeDashboardSettings(raw.dashboard),
-      updates: sanitizeUpdateSettings(raw.updates),
-    };
-    if (!merged.workspacePath || typeof merged.workspacePath !== 'string') {
-      merged.workspacePath = defaults.workspacePath;
+    stat = fs.statSync(cfgPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      if (configCache?.filePath === cfgPath) {
+        configCache = null;
+      }
+      const migratedLegacy = tryMigrateLegacyConfigFile(cfgPath);
+      if (!migratedLegacy) {
+        saveConfig(defaults);
+        return cloneConfig(defaults);
+      }
+      try {
+        stat = fs.statSync(cfgPath);
+      } catch {
+        stat = null;
+      }
+    } else if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') {
+      if (configCache && configCache.filePath === cfgPath) {
+        return cloneConfig(configCache.config);
+      }
+      throw err;
+    } else {
+      throw err;
     }
-    if (migrated || accentMigrated || dashboardMigrated || updatesMigrated) {
-      saveConfig(merged);
-    }
-    return merged;
-  } catch {
-    saveConfig(defaults);
-    return defaults;
   }
+
+  if (
+    stat &&
+    configCache &&
+    configCache.filePath === cfgPath &&
+    configCache.mtimeMs === stat.mtimeMs &&
+    configCache.size === stat.size
+  ) {
+    return cloneConfig(configCache.config);
+  }
+
+  let rawText: string;
+  try {
+    rawText = readConfigTextWithRetry(cfgPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if ((code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') && configCache && configCache.filePath === cfgPath) {
+      return cloneConfig(configCache.config);
+    }
+    throw err;
+  }
+
+  let raw: Partial<AppConfig>;
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new SyntaxError('Config root must be a JSON object');
+    }
+    raw = parsed as Partial<AppConfig>;
+  } catch (err) {
+    if (err instanceof SyntaxError) {
+      console.error('[config] Corrupt config.json detected, backing up and resetting to defaults:', err.message);
+      backupCorruptConfigFile(cfgPath);
+      saveConfig(defaults);
+      return cloneConfig(defaults);
+    }
+    throw err;
+  }
+
+  const { focusScreen, migrated } = migrateFocusScreenSettings(
+    raw.focusScreen,
+    defaults.focusScreen
+  );
+  const sanitizedAccent = sanitizeAccentColor(raw.accentColor);
+  const accentMigrated = raw.accentColor !== undefined && raw.accentColor !== sanitizedAccent;
+  const dashboardMigrated = raw.dashboard === undefined;
+  const updatesMigrated = raw.updates === undefined;
+  const merged: AppConfig = {
+    ...defaults,
+    ...raw,
+    accentColor: sanitizedAccent,
+    enabledModules: Array.isArray(raw.enabledModules)
+      ? sanitizeEnabledModules(raw.enabledModules)
+      : [...defaults.enabledModules],
+    disabledPlugins: Array.isArray(raw.disabledPlugins)
+      ? raw.disabledPlugins.filter((id): id is string => typeof id === 'string')
+      : [],
+    pomodoro: {
+      ...defaults.pomodoro,
+      ...(raw.pomodoro || {}),
+    },
+    focusScreen,
+    dashboard: sanitizeDashboardSettings(raw.dashboard),
+    updates: sanitizeUpdateSettings(raw.updates),
+  };
+  if (!merged.workspacePath || typeof merged.workspacePath !== 'string') {
+    merged.workspacePath = defaults.workspacePath;
+  }
+  if (migrated || accentMigrated || dashboardMigrated || updatesMigrated) {
+    saveConfig(merged);
+  } else if (stat) {
+    configCache = {
+      filePath: cfgPath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      config: cloneConfig(merged),
+    };
+  }
+  return cloneConfig(merged);
 }
 
 export function saveConfig(config: AppConfig): void {
   const cfgPath = getConfigFilePath();
   const payload = JSON.stringify(config, null, 2);
-  const tmpPath = `${cfgPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  writeFileAtomicSync(cfgPath, payload);
   try {
-    fs.writeFileSync(tmpPath, payload, 'utf-8');
-    try {
-      fs.renameSync(tmpPath, cfgPath);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
-        fs.writeFileSync(cfgPath, payload, 'utf-8');
-      } else {
-        throw err;
-      }
-    }
-  } finally {
-    try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {
-      // ignore temp cleanup failure
-    }
+    const stat = fs.statSync(cfgPath);
+    configCache = {
+      filePath: cfgPath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      config: cloneConfig(config),
+    };
+  } catch {
+    configCache = null;
   }
 }
 

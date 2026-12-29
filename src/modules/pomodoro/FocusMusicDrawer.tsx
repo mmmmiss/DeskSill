@@ -13,6 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { Modal } from '../../components/common/Modal';
 import { useAppStore } from '../../store/useAppStore';
 import { useFocusMusicStore } from '../../store/useFocusMusicStore';
 import {
@@ -59,6 +60,11 @@ export const FocusMusicDrawer: React.FC = () => {
 
   const [playlistTab, setPlaylistTab] = useState<'builtin' | 'local'>('builtin');
   const [importing, setImporting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    trackId: string;
+    filename: string;
+    title: string;
+  } | null>(null);
   const ambVolTimerRef = useRef<number | null>(null);
   const pendingAmbVolRef = useRef<number | null>(null);
 
@@ -173,13 +179,21 @@ export const FocusMusicDrawer: React.FC = () => {
     }
   };
 
-  const handleDeleteLocalTrack = async (
+  const handleDeleteLocalTrack = (
     trackId: string,
     filename: string | undefined,
+    title: string,
     e: React.MouseEvent
   ) => {
     e.stopPropagation();
     if (!filename) return;
+    setDeleteTarget({ trackId, filename, title });
+  };
+
+  const confirmDeleteLocalTrack = async () => {
+    if (!deleteTarget) return;
+    const { trackId, filename } = deleteTarget;
+    setDeleteTarget(null);
     handleLocalTrackRemoved(trackId);
     await window.workbenchAPI.wallpapers.removeSound(filename);
     await refreshMediaAssets();
@@ -247,7 +261,7 @@ export const FocusMusicDrawer: React.FC = () => {
           <button
             type="button"
             onClick={cyclePlayMode}
-            title={`播放模式：${getPlayModeLabel(playMode)}（点击切换）`}
+            title={`播放模式：${getPlayModeLabel(playMode)}`}
             className="w-[30px] h-[30px] rounded-full grid place-items-center text-sky-300 bg-sky-300/[0.16] border border-sky-300/[0.34] hover:bg-sky-300/25 transition"
           >
             <PlayModeIcon className="w-3.5 h-3.5" />
@@ -405,8 +419,6 @@ export const FocusMusicDrawer: React.FC = () => {
         {visibleTracks.length === 0 ? (
           <div className="rounded-[14px] border border-dashed border-white/[0.18] py-5 px-3 text-center text-[11.5px] text-white/55 leading-relaxed">
             暂无本地导入音乐
-            <br />
-            点击右上角「+ 导入音乐」，支持 mp3 / wav / ogg / flac / m4a 多选导入
           </div>
         ) : (
           visibleTracks.map((track) => {
@@ -458,7 +470,7 @@ export const FocusMusicDrawer: React.FC = () => {
                 {track.isLocal ? (
                   <button
                     type="button"
-                    onClick={(e) => handleDeleteLocalTrack(track.id, track.filename, e)}
+                    onClick={(e) => handleDeleteLocalTrack(track.id, track.filename, track.title, e)}
                     title="移除本地音乐"
                     className="p-1 rounded-md text-white/45 hover:text-red-300 hover:bg-red-500/15 transition shrink-0"
                   >
@@ -474,6 +486,35 @@ export const FocusMusicDrawer: React.FC = () => {
           })
         )}
       </div>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="移除本地音频"
+        maxWidthClass="max-w-sm"
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <div className="text-xs text-txt-secondary leading-relaxed">
+            确认从工作区移除本地音频「{deleteTarget?.title}」吗？
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              className="wb-btn-outline text-xs"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteLocalTrack}
+              className="wb-btn-danger text-xs"
+            >
+              确认移除
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

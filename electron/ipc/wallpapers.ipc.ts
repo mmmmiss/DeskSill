@@ -69,7 +69,7 @@ function detectWallpaperEngineDir(): string | undefined {
   return candidates.find((p) => fs.existsSync(p));
 }
 
-function importWallpaperFromSource(workspacePath: string, srcPath: string) {
+async function importWallpaperFromSource(workspacePath: string, srcPath: string) {
   const ext = path.extname(srcPath).toLowerCase();
   if (!VIDEO_EXTS.has(ext) && !IMAGE_EXTS.has(ext)) {
     return { error: '仅支持 mp4 / webm / gif / png / jpg / webp 格式' };
@@ -80,8 +80,17 @@ function importWallpaperFromSource(workspacePath: string, srcPath: string) {
   if (fs.existsSync(path.join(dir, targetName))) {
     targetName = `${baseName}-${Date.now().toString(36)}${ext}`;
   }
-  const dest = resolveSafeSubPath(dir, targetName);
-  fs.copyFileSync(srcPath, dest);
+  const dest = resolveSafeSubPath(dir, targetName, { requireChild: true });
+  try {
+    await fs.promises.copyFile(srcPath, dest);
+  } catch (err) {
+    try {
+      if (fs.existsSync(dest)) fs.unlinkSync(dest);
+    } catch {
+      // ignore cleanup
+    }
+    return { error: err instanceof Error ? err.message : '导入壁纸失败' };
+  }
   const wallpaper = buildWallpaperItem(dir, targetName);
   return wallpaper ? { wallpaper } : { error: '导入壁纸失败' };
 }
@@ -127,7 +136,7 @@ export function registerWallpapersIpc(ctx: SystemIpcContext): void {
 
   ipcMain.handle('wallpapers:remove', (_e, filename: string) => {
     const dir = getWallpapersDir(ctx.getWorkspacePath());
-    const target = resolveSafeSubPath(dir, filename);
+    const target = resolveSafeSubPath(dir, filename, { requireChild: true });
     if (fs.existsSync(target)) {
       fs.unlinkSync(target);
     }
@@ -166,8 +175,17 @@ export function registerWallpapersIpc(ctx: SystemIpcContext): void {
     if (fs.existsSync(path.join(dir, targetName))) {
       targetName = `${baseName}-${Date.now().toString(36)}${ext}`;
     }
-    const dest = resolveSafeSubPath(dir, targetName);
-    fs.copyFileSync(srcPath, dest);
+    const dest = resolveSafeSubPath(dir, targetName, { requireChild: true });
+    try {
+      await fs.promises.copyFile(srcPath, dest);
+    } catch (err) {
+      try {
+        if (fs.existsSync(dest)) fs.unlinkSync(dest);
+      } catch {
+        // ignore cleanup
+      }
+      return { error: err instanceof Error ? err.message : '导入音频失败' };
+    }
     const sound = buildAudioItem(dir, targetName);
     return sound ? { sound } : { error: '导入音频失败' };
   });
@@ -192,8 +210,17 @@ export function registerWallpapersIpc(ctx: SystemIpcContext): void {
       if (fs.existsSync(path.join(dir, targetName))) {
         targetName = `${baseName}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}${ext}`;
       }
-      const dest = resolveSafeSubPath(dir, targetName);
-      fs.copyFileSync(srcPath, dest);
+      const dest = resolveSafeSubPath(dir, targetName, { requireChild: true });
+      try {
+        await fs.promises.copyFile(srcPath, dest);
+      } catch {
+        try {
+          if (fs.existsSync(dest)) fs.unlinkSync(dest);
+        } catch {
+          // ignore
+        }
+        continue;
+      }
       const item = buildAudioItem(dir, targetName);
       if (item) sounds.push(item);
     }
@@ -205,7 +232,7 @@ export function registerWallpapersIpc(ctx: SystemIpcContext): void {
 
   ipcMain.handle('wallpapers:removeSound', (_e, filename: string) => {
     const dir = getSoundsDir(ctx.getWorkspacePath());
-    const target = resolveSafeSubPath(dir, filename);
+    const target = resolveSafeSubPath(dir, filename, { requireChild: true });
     if (fs.existsSync(target)) {
       fs.unlinkSync(target);
     }

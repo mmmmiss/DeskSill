@@ -11,15 +11,81 @@ export interface ParsedMarkdownFile {
   wordCount: number;
 }
 
+function escapeYamlString(val: string): string {
+  return String(val)
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+}
+
 function unquote(val: string): string {
   const trimmed = val.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'");
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    const inner = trimmed.slice(1, -1);
+    return inner.replace(/\\(.)/g, (_match, ch: string) => {
+      if (ch === 'n') return '\n';
+      if (ch === 'r') return '\r';
+      if (ch === 't') return '\t';
+      if (ch === '"') return '"';
+      if (ch === '\\') return '\\';
+      return ch;
+    });
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'").replace(/\\'/g, "'");
   }
   return trimmed;
+}
+
+function parseInlineYamlArray(inner: string): string[] {
+  const items: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote === '"') {
+      current += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (quote === "'") {
+      current += ch;
+      if (ch === "'") {
+        if (inner[i + 1] === "'") {
+          current += "'";
+          i++;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === ',') {
+      const val = unquote(current);
+      if (val) items.push(val);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+
+  const tail = unquote(current);
+  if (tail) items.push(tail);
+  return items;
 }
 
 function parseSimpleYaml(yamlText: string): Record<string, unknown> {
@@ -53,12 +119,7 @@ function parseSimpleYaml(yamlText: string): Record<string, unknown> {
       result[key] = false;
     } else if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
       const inner = rawVal.slice(1, -1).trim();
-      result[key] = inner
-        ? inner
-            .split(',')
-            .map((item) => unquote(item))
-            .filter(Boolean)
-        : [];
+      result[key] = inner ? parseInlineYamlArray(inner) : [];
     } else if (/^-?\d+(\.\d+)?$/.test(rawVal)) {
       result[key] = Number(rawVal);
     } else {
@@ -68,28 +129,63 @@ function parseSimpleYaml(yamlText: string): Record<string, unknown> {
   return result;
 }
 
+const MANAGED_FRONTMATTER_KEYS = new Set([
+  'title',
+  'tags',
+  'pinned',
+  'created_at',
+  'updated_at',
+]);
+
+function serializeYamlScalar(val: unknown): string {
+  if (typeof val === 'boolean') return val ? 'true' : 'false';
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  if (val === null || val === undefined) return '""';
+  return `"${escapeYamlString(String(val))}"`;
+}
+
 export function serializeFrontmatter(meta: {
   title: string;
   tags: string[];
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
+  extra?: Record<string, unknown>;
 }): string {
-  const escapedTitle = meta.title.replace(/"/g, '\\"');
+  const escapedTitle = escapeYamlString(meta.title);
   const tagsYaml =
     meta.tags.length > 0
-      ? `[${meta.tags.map((t) => `"${t.replace(/"/g, '\\"')}"`).join(', ')}]`
+      ? `[${meta.tags.map((t) => `"${escapeYamlString(t)}"`).join(', ')}]`
       : '[]';
-  return [
+  const lines = [
     '---',
     `title: "${escapedTitle}"`,
     `tags: ${tagsYaml}`,
     `pinned: ${meta.pinned ? 'true' : 'false'}`,
-    `created_at: "${meta.createdAt}"`,
-    `updated_at: "${meta.updatedAt}"`,
-    '---',
-    '',
-  ].join('\n');
+    `created_at: "${escapeYamlString(meta.createdAt)}"`,
+    `updated_at: "${escapeYamlString(meta.updatedAt)}"`,
+  ];
+
+  if (meta.extra && typeof meta.extra === 'object') {
+    for (const [key, value] of Object.entries(meta.extra)) {
+      if (MANAGED_FRONTMATTER_KEYS.has(key) || value === undefined) continue;
+      if (!/^[A-Za-z0-9_\-\u4e00-\u9fff]+$/.test(key)) continue;
+      if (Array.isArray(value)) {
+        const arrYaml =
+          value.length > 0
+            ? `[${value.map((item) => serializeYamlScalar(item)).join(', ')}]`
+            : '[]';
+        lines.push(`${key}: ${arrYaml}`);
+      } else if (typeof value === 'object' && value !== null) {
+        lines.push(`${key}: "${escapeYamlString(JSON.stringify(value))}"`);
+      } else {
+        lines.push(`${key}: ${serializeYamlScalar(value)}`);
+      }
+    }
+  }
+
+  lines.push('---', '');
+  return lines.join('\n');
 }
 
 export function extractWikiLinks(content: string): string[] {

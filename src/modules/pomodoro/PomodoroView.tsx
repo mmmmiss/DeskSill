@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   BellOff,
@@ -16,7 +16,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Modal } from '../../components/common/Modal';
+import { WbSelect } from '../../components/common/WbSelect';
+import { WbSwitch } from '../../components/common/WbSwitch';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useFocusMusicStore } from '../../store/useFocusMusicStore';
@@ -37,8 +39,16 @@ import {
   BUILTIN_AMBIENT_SOUNDS,
   getFocusSceneById,
 } from '../../windows/focusScenes';
-import { FocusMusicDrawer } from './FocusMusicDrawer';
-import { FocusScenePicker } from './FocusScenePicker';
+
+const FocusMusicDrawer = lazy(() =>
+  import('./FocusMusicDrawer').then((m) => ({ default: m.FocusMusicDrawer }))
+);
+const FocusScenePicker = lazy(() =>
+  import('./FocusScenePicker').then((m) => ({ default: m.FocusScenePicker }))
+);
+const PomodoroTrendChart = lazy(() =>
+  import('./PomodoroTrendChart').then((m) => ({ default: m.PomodoroTrendChart }))
+);
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -292,12 +302,36 @@ export const PomodoroView: React.FC = () => {
     weekday: 'short',
   });
 
+  const [deleteSessionTarget, setDeleteSessionTarget] = useState<{ id: number; label: string } | null>(null);
+  const [focusMinDraft, setFocusMinDraft] = useState(() => String(config?.pomodoro.focusMinutes ?? 25));
+  const [shortBreakDraft, setShortBreakDraft] = useState(() => String(config?.pomodoro.shortBreakMinutes ?? 5));
+  const [longBreakDraft, setLongBreakDraft] = useState(() => String(config?.pomodoro.longBreakMinutes ?? 15));
+
+  useEffect(() => {
+    if (!config) return;
+    setFocusMinDraft(String(config.pomodoro.focusMinutes));
+    setShortBreakDraft(String(config.pomodoro.shortBreakMinutes));
+    setLongBreakDraft(String(config.pomodoro.longBreakMinutes));
+  }, [config?.pomodoro.focusMinutes, config?.pomodoro.shortBreakMinutes, config?.pomodoro.longBreakMinutes]);
+
   const handleDurationChange = async (
     field: 'focusMinutes' | 'shortBreakMinutes' | 'longBreakMinutes',
-    value: number
+    rawValue: string
   ) => {
     if (!config) return;
-    const clamped = Math.max(1, Math.min(180, Number(value) || 25));
+    const bounds =
+      field === 'focusMinutes'
+        ? { min: 1, max: 180, def: 25, setDraft: setFocusMinDraft }
+        : field === 'shortBreakMinutes'
+          ? { min: 1, max: 60, def: 5, setDraft: setShortBreakDraft }
+          : { min: 1, max: 60, def: 15, setDraft: setLongBreakDraft };
+    const parsed = Number(rawValue.trim());
+    const clamped =
+      rawValue.trim() !== '' && Number.isFinite(parsed)
+        ? Math.max(bounds.min, Math.min(bounds.max, Math.round(parsed)))
+        : bounds.def;
+    bounds.setDraft(String(clamped));
+    if (config.pomodoro[field] === clamped) return;
     const nextPomodoro = { ...config.pomodoro, [field]: clamped };
     await updateConfig({ pomodoro: nextPomodoro });
     syncSettings(nextPomodoro);
@@ -328,7 +362,7 @@ export const PomodoroView: React.FC = () => {
       }
       return { bottom: 48, left: 48 };
     }
-    if (hudPosition === 'top-left') return { top: 112, left: sidebarOffset + 24 };
+    if (hudPosition === 'top-left') return { top: drawerOpen ? 142 : 112, left: sidebarOffset + 24 };
     if (hudPosition === 'bottom-center') {
       return {
         bottom: 132,
@@ -404,7 +438,7 @@ export const PomodoroView: React.FC = () => {
             {showDndPopover && fsCfg && (
               <div className="absolute left-0 top-[46px] w-[280px] p-3.5 rounded-[20px] wb-glass-panel space-y-2.5 z-50">
                 <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold">
-                  <span className="truncate">🔕 专注勿扰（进程静音）</span>
+                  <span className="truncate">🔕 专注勿扰</span>
                   <span
                     className={`text-[10.5px] px-2 py-0.5 rounded-full shrink-0 font-semibold ${
                       dndStatus.enabled
@@ -417,14 +451,14 @@ export const PomodoroView: React.FC = () => {
                 </div>
 
                 {dndStatus.supported ? (
-                  <p className="text-[11.5px] text-white/75 leading-relaxed">
-                    通过 Windows 原生 Core Audio 静音其他应用提示音，
-                    <strong className="text-white">绝不静音 DeskSill 音乐与白噪音</strong>
-                    ；关闭勿扰或退出软件自动恢复。
-                  </p>
+                  <div className="text-[11.5px] text-white/75 leading-relaxed">
+                    {dndStatus.mutedApps.length > 0
+                      ? `已静音 ${dndStatus.mutedApps.length} 个应用提示音`
+                      : 'DeskSill 音乐与白噪音保持正常播放'}
+                  </div>
                 ) : (
                   <p className="text-[11.5px] text-amber-200/90 leading-relaxed">
-                    {dndStatus.error || '当前系统暂不支持按进程自动静音，请配合系统「专注模式」使用。'}
+                    {dndStatus.error || '当前系统暂不支持按进程自动静音'}
                   </p>
                 )}
 
@@ -465,20 +499,21 @@ export const PomodoroView: React.FC = () => {
                   </div>
                 )}
 
-                <label className="flex items-center gap-2 text-[11.5px] text-white/85 pt-2 border-t border-white/10 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center justify-between gap-2 text-[11.5px] text-white/85 pt-2 border-t border-white/10">
+                  <span>开始专注时自动开启勿扰模式</span>
+                  <WbSwitch
+                    variant="glass"
+                    size="sm"
                     checked={Boolean(fsCfg.dndAutoOnFocus)}
-                    onChange={(e) => {
+                    onChange={(checked) => {
                       const latestFocus = useAppStore.getState().config?.focusScreen ?? fsCfg;
                       updateConfig({
-                        focusScreen: { ...latestFocus, dndAutoOnFocus: e.target.checked },
+                        focusScreen: { ...latestFocus, dndAutoOnFocus: checked },
                       });
                     }}
-                    className="accent-violet-400"
+                    ariaLabel="开始专注时自动开启勿扰模式"
                   />
-                  <span>开始专注时自动开启勿扰模式</span>
-                </label>
+                </div>
               </div>
             )}
           </div>
@@ -618,7 +653,7 @@ export const PomodoroView: React.FC = () => {
             value={boundTodoId ? boundTodoTitle : topic}
             onChange={(e) => {
               if (boundTodoId) {
-                bindTodo(null, e.target.value);
+                bindTodo(null, '');
               }
               setTopic(e.target.value);
             }}
@@ -679,7 +714,7 @@ export const PomodoroView: React.FC = () => {
           <button
             type="button"
             onClick={() => openFocusScreen()}
-            title="纯净全屏（原地隐藏侧边栏与任务栏）"
+            title="纯净全屏"
             className="h-[38px] px-3 rounded-full border border-transparent flex items-center gap-1.5 text-xs font-medium text-white/90 hover:text-white hover:bg-white/[0.16] hover:border-white/[0.22] transition"
           >
             <Maximize2 className="w-3.5 h-3.5" />
@@ -726,7 +761,7 @@ export const PomodoroView: React.FC = () => {
             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-300/[0.18] border border-sky-300/[0.34] text-sky-200 shrink-0">
               {drawerTab === 'music'
                 ? `${BUILTIN_FOCUS_MUSIC.length} 首精选`
-                : `今日 ${stats?.todayMinutes ?? 0}m`}
+                : `今日 ${stats?.todayMinutes ?? 0} 分钟`}
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -755,43 +790,58 @@ export const PomodoroView: React.FC = () => {
           </div>
         </div>
 
-        {drawerTab === 'music' ? (
-          <FocusMusicDrawer />
-        ) : (
+        {drawerOpen && (
+          drawerTab === 'music' ? (
+            <Suspense fallback={<div className="p-6 text-xs text-white/55">加载音乐台…</div>}>
+              <FocusMusicDrawer />
+            </Suspense>
+          ) : (
         <div className="flex-1 overflow-y-auto wb-glass-scrollbar p-4 space-y-4 text-xs">
           {/* Duration Settings */}
           {showDurationSettings && config && (
             <div className="wb-glass-card p-3 rounded-2xl grid grid-cols-3 gap-2">
               <div>
-                <label className="text-[10px] text-white/60 block mb-1">专注(分)</label>
+                <label className="text-[10px] text-white/60 block mb-1">专注分钟</label>
                 <input
                   type="number"
                   min={1}
                   max={180}
-                  defaultValue={config.pomodoro.focusMinutes}
-                  onBlur={(e) => handleDurationChange('focusMinutes', Number(e.target.value))}
+                  value={focusMinDraft}
+                  onChange={(e) => setFocusMinDraft(e.target.value)}
+                  onBlur={(e) => handleDurationChange('focusMinutes', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
                   className="w-full rounded-lg bg-black/30 border border-white/15 px-2 py-1 text-xs text-white focus:outline-none focus:border-white/40"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-white/60 block mb-1">短休(分)</label>
+                <label className="text-[10px] text-white/60 block mb-1">短休分钟</label>
                 <input
                   type="number"
                   min={1}
                   max={60}
-                  defaultValue={config.pomodoro.shortBreakMinutes}
-                  onBlur={(e) => handleDurationChange('shortBreakMinutes', Number(e.target.value))}
+                  value={shortBreakDraft}
+                  onChange={(e) => setShortBreakDraft(e.target.value)}
+                  onBlur={(e) => handleDurationChange('shortBreakMinutes', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
                   className="w-full rounded-lg bg-black/30 border border-white/15 px-2 py-1 text-xs text-white focus:outline-none focus:border-white/40"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-white/60 block mb-1">长休(分)</label>
+                <label className="text-[10px] text-white/60 block mb-1">长休分钟</label>
                 <input
                   type="number"
                   min={1}
-                  max={90}
-                  defaultValue={config.pomodoro.longBreakMinutes}
-                  onBlur={(e) => handleDurationChange('longBreakMinutes', Number(e.target.value))}
+                  max={60}
+                  value={longBreakDraft}
+                  onChange={(e) => setLongBreakDraft(e.target.value)}
+                  onBlur={(e) => handleDurationChange('longBreakMinutes', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
                   className="w-full rounded-lg bg-black/30 border border-white/15 px-2 py-1 text-xs text-white focus:outline-none focus:border-white/40"
                 />
               </div>
@@ -801,24 +851,26 @@ export const PomodoroView: React.FC = () => {
           {/* Bind Todo */}
           <div className="space-y-1.5">
             <div className="text-white/75 font-medium">绑定待办任务</div>
-            <select
-              value={boundTodoId ?? ''}
-              onChange={(e) => {
-                const id = e.target.value ? Number(e.target.value) : null;
+            <WbSelect
+              variant="glass"
+              value={boundTodoId !== null ? String(boundTodoId) : ''}
+              onChange={(val) => {
+                const id = val ? Number(val) : null;
                 const found = todos.find((t) => t.id === id);
                 bindTodo(id, found?.title || '');
               }}
-              className="w-full rounded-xl bg-white/[0.08] border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-white/40"
-            >
-              <option value="" className="bg-slate-900 text-white">
-                自由专注（不绑定任务）
-              </option>
-              {todos.map((t) => (
-                <option key={t.id} value={t.id} className="bg-slate-900 text-white">
-                  {t.title}（{t.actual_pomodoros}/{t.estimated_pomodoros} 番茄）
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '自由专注' },
+                ...todos.map((t) => ({
+                  value: String(t.id),
+                  label: t.title,
+                  hint: `${t.actual_pomodoros}/${t.estimated_pomodoros}🍅`,
+                })),
+              ]}
+              className="w-full"
+              buttonClassName="py-2 h-9"
+              minPanelWidth={240}
+            />
           </div>
 
           {/* KPI cards */}
@@ -837,7 +889,7 @@ export const PomodoroView: React.FC = () => {
                 {stats?.weekMinutes ?? 0}{' '}
                 <span className="text-[11px] font-normal text-white/60">分钟</span>
               </div>
-              <div className="text-[10px] text-white/50 mt-0.5">总计 {stats?.totalMinutes ?? 0}m</div>
+              <div className="text-[10px] text-white/50 mt-0.5">总计 {stats?.totalMinutes ?? 0} 分钟</div>
             </div>
           </div>
 
@@ -845,33 +897,9 @@ export const PomodoroView: React.FC = () => {
           <div className="wb-glass-card p-3 rounded-2xl">
             <div className="text-white/85 font-medium mb-2">近 7 天专注趋势</div>
             <div className="h-[140px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stats?.dailyChart || []}>
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 10, fill: 'rgba(255,255,255,0.6)' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10, fill: 'rgba(255,255,255,0.55)' }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={24}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'rgba(15,18,28,0.92)',
-                      border: '1px solid rgba(255,255,255,0.16)',
-                      borderRadius: 10,
-                      fontSize: 11,
-                      color: '#fff',
-                    }}
-                    formatter={(val) => [`${val} 分钟`, '专注时长']}
-                  />
-                  <Bar dataKey="minutes" fill="rgba(186,230,253,0.88)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              <Suspense fallback={null}>
+                <PomodoroTrendChart data={stats?.dailyChart || []} />
+              </Suspense>
             </div>
           </div>
 
@@ -903,14 +931,16 @@ export const PomodoroView: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="text-xs font-semibold text-sky-300 tabular-nums">
-                        {Math.max(1, Math.round(s.duration_seconds / 60))}m
+                        {Math.max(1, Math.round(s.duration_seconds / 60))} 分钟
                       </span>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await window.workbenchAPI.pomodoro.deleteSession(s.id);
-                          bumpPomodoro();
-                        }}
+                        onClick={() =>
+                          setDeleteSessionTarget({
+                            id: s.id,
+                            label: s.todo_title || s.topic || '自由专注',
+                          })
+                        }
                         className="p-1 rounded text-white/45 hover:text-red-300 transition"
                         title="删除记录"
                       >
@@ -923,23 +953,63 @@ export const PomodoroView: React.FC = () => {
             )}
           </div>
         </div>
+          )
         )}
       </aside>
 
       {/* Subtle Bottom Exit Hint (only in immersive) */}
       {isImmersive && (
         <div
-          className={`fixed bottom-4 right-6 text-[11px] tracking-wider text-white pointer-events-none transition-opacity duration-1000 ${
-            hintFaded ? 'opacity-[0.28]' : 'opacity-70'
+          className={`fixed bottom-4 right-6 px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-sm text-[11px] tracking-wider text-white/95 pointer-events-none transition-opacity duration-1000 ${
+            hintFaded ? 'opacity-45' : 'opacity-90'
           }`}
-          style={{ textShadow: '0 1px 8px rgba(0,0,0,0.65)' }}
         >
           轻滑鼠标或按 Esc 退出纯净全屏
         </div>
       )}
 
       {/* Scene & Appearance Picker Glass Modal */}
-      <FocusScenePicker open={scenePickerOpen} onClose={() => setScenePickerOpen(false)} />
+      {scenePickerOpen && (
+        <Suspense fallback={null}>
+          <FocusScenePicker open={scenePickerOpen} onClose={() => setScenePickerOpen(false)} />
+        </Suspense>
+      )}
+
+      <Modal
+        open={Boolean(deleteSessionTarget)}
+        title="删除专注记录"
+        maxWidthClass="max-w-sm"
+        onClose={() => setDeleteSessionTarget(null)}
+      >
+        <div className="space-y-4">
+          <div className="text-xs text-txt-secondary leading-relaxed">
+            确认删除「{deleteSessionTarget?.label}」的这条专注记录吗？关联待办与今日统计将同步回退。
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteSessionTarget(null)}
+              className="wb-btn-outline text-xs"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!deleteSessionTarget) return;
+                const targetId = deleteSessionTarget.id;
+                setDeleteSessionTarget(null);
+                await window.workbenchAPI.pomodoro.deleteSession(targetId);
+                bumpPomodoro();
+                pushToast('已删除专注记录', 'info');
+              }}
+              className="wb-btn-danger text-xs"
+            >
+              确认删除
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ipcMain } from 'electron';
 import { getDb } from '../db/database';
+import { writeFileAtomicSync } from '../utils/atomicWrite';
 import { normalizeRelPath, resolveSafeSubPath, sanitizeFileName } from '../workspace';
 
 function countMindMapNodes(node: unknown): number {
@@ -105,9 +106,20 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
     const dir = dirFor('mindmap');
     fs.mkdirSync(dir, { recursive: true });
     const full = path.join(dir, `${id}.mindmap.json`);
-    const tmp = `${full}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(nextDoc, null, 2), 'utf-8');
-    fs.renameSync(tmp, full);
+    let previousPath: string | null = null;
+    try {
+      previousPath = findDiagramFile('mindmap', id);
+    } catch {
+      previousPath = null;
+    }
+    writeFileAtomicSync(full, JSON.stringify(nextDoc, null, 2));
+    if (previousPath && path.resolve(previousPath) !== path.resolve(full) && fs.existsSync(previousPath)) {
+      try {
+        fs.unlinkSync(previousPath);
+      } catch {
+        // ignore cleanup
+      }
+    }
 
     const rel = normalizeRelPath(path.relative(getWorkspacePath(), full));
     getDb().run(
@@ -149,9 +161,20 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
     const dir = dirFor('flowchart');
     fs.mkdirSync(dir, { recursive: true });
     const full = path.join(dir, `${id}.flowchart.json`);
-    const tmp = `${full}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(nextDoc, null, 2), 'utf-8');
-    fs.renameSync(tmp, full);
+    let previousPath: string | null = null;
+    try {
+      previousPath = findDiagramFile('flowchart', id);
+    } catch {
+      previousPath = null;
+    }
+    writeFileAtomicSync(full, JSON.stringify(nextDoc, null, 2));
+    if (previousPath && path.resolve(previousPath) !== path.resolve(full) && fs.existsSync(previousPath)) {
+      try {
+        fs.unlinkSync(previousPath);
+      } catch {
+        // ignore cleanup
+      }
+    }
 
     const rel = normalizeRelPath(path.relative(getWorkspacePath(), full));
     getDb().run(

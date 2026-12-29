@@ -30,24 +30,24 @@
 
 > **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
 >
-> ☁️ **国内免梯高速下载（夸克网盘分流 · 含 Win / Mac 全套 v1.3.0）**：**[点击打开夸克网盘](https://pan.quark.cn/s/b54ca0abb91e)** · 提取码：**`ExiG`**（口令 `/~9f6d3dIDPs~:/`，文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
+> ☁️ **国内免梯高速下载（夸克网盘分流 · 当前含 Win / Mac 全套 v1.3.0，v1.4.0 打包后同步更新）**：**[点击打开夸克网盘](https://pan.quark.cn/s/b54ca0abb91e)** · 提取码：**`ExiG`**（口令 `/~9f6d3dIDPs~:/`，文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
 
 | 你的电脑 | 推荐下载版本 | 体积 | 说明 |
 | :--- | :--- | :---: | :--- |
-| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.3.0-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-win-x64.zip)） | 241 MB | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
-| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.3.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-portable.exe)） | 208 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
-| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.3.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-Setup.exe)） | 304 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
-| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.3.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.dmg)） | 230 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-arm64.zip)） |
-| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.3.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.dmg)） | 235 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/DeskSill-1.3.0-mac-x64.zip)） |
+| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.4.0-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-win-x64.zip)） | ~232 MB | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
+| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.4.0-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-portable.exe)） | 199 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
+| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.4.0-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-Setup.exe)） | ~295 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
+| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.4.0-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-arm64.dmg)） | ~221 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-arm64.zip)） |
+| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.4.0-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-x64.dmg)） | ~226 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/DeskSill-1.4.0-mac-x64.zip)） |
 
-> ✨ **从 `v1.3.0` 起支持应用内一键在线更新**（覆盖 Windows 便携/安装/ZIP 与 macOS，支持 SHA256 校验与国内镜像兜底，原地升级 **100% 保留本地数据**）。老版本（v1.1 / v1.2）升级到 v1.3.0 只需覆盖下载这一次，后续版本点一下即可自动更新！
+> ✨ **从 `v1.3.0` 起支持应用内一键在线更新**（覆盖 Windows 便携/安装/ZIP 与 macOS，支持 SHA256 校验与国内镜像兜底，原地升级 **100% 保留本地数据**）。已安装 `v1.3.0` 的用户在软件内点击「检查更新」即可无损升级到 `v1.4.0`；老版本（v1.1 / v1.2）覆盖下载一次即可。
 >
-> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本、更新日志与 **[SHA256SUMS.txt](https://github.com/mmmmiss/DeskSill/releases/download/v1.3.0/SHA256SUMS.txt)** 哈希校验文件。
+> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本、更新日志与 **[SHA256SUMS.txt](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.0/SHA256SUMS.txt)** 哈希校验文件。
 
 <details open>
-<summary><b>🔄 已下载老版本（v1.1 / v1.2）怎么快速无损升级到 v1.3.0？</b></summary>
+<summary><b>🔄 已下载老版本（v1.1 / v1.2 / v1.3）怎么快速无损升级到 v1.4.0？</b></summary>
 
-**不用删数据！你的笔记、待办、打卡、导图、壁纸和插件 100% 全部自动保留。而且升级完 `v1.3.0` 之后，以后软件里点一下就能自动更新，这是最后一次手动下载。**
+**不用删数据！你的笔记、待办、打卡、导图、壁纸和插件 100% 全部自动保留。已在 `v1.3.0` 的用户可直接在软件右上角或设置页一键在线升级。**
 
 - **绿色解压版（ZIP）**：关掉旧软件 → 下载新版 ZIP 解压覆盖旧文件夹（不会影响你的数据目录）→ 打开即可。
 - **单文件便携版（`portable.exe`）**：关掉旧软件 → 把新版 `.exe` 放到旧 `.exe` 同一个文件夹里（旁边有 `WorkbenchData` 文件夹），直接双击新版打开即可（旧 `.exe` 确认没问题后可删）。
@@ -63,7 +63,7 @@
 
 因个人免费开源软件暂未完成受信任数字签名（正在申请 SignPath Foundation 免费开源代码签名，详见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)），浏览器或系统首次下载/打开时可能例行弹出提示，**所有发行包均由公开 GitHub Actions 构建并附带 `SHA256SUMS.txt` 校验**，放心放行即可：
 
-- **Edge 下载栏提示「很少有人下载 DeskSill-1.3.0-portable.exe」**：
+- **Edge 下载栏提示「很少有人下载 DeskSill-1.4.0-portable.exe」**：
   将鼠标移到该下载项上 → 点击右侧 **`...`** → 选择 **「保留」** → 点击 **「显示更多」** → 点击 **「仍然保留」**（或者直接下载上方的 **Windows 绿色 `.zip` 压缩包**）。
 - **Windows 弹出蓝色提示「Windows 已保护你的电脑」**：
   点击左上角小字 **「更多信息」** → 点击下方 **「仍要运行」** 即可正常启动（只需点一次）。
@@ -88,7 +88,7 @@
 - **6 款真实自然环境白噪音**：海浪拍岸、窗外细雨、山涧清泉、林间微风、篝火噼啪、夏夜虫鸣，可独立调音量。
 - **右侧沉浸音乐台 & 双轨白噪音混音**：内置 7 首精选离线专注纯音乐（列表/单曲/随机播放），支持多选导入本地音频，可与 6 款自然白噪音独立调音叠加。
 - **Windows 原生进程级勿扰模式**：基于系统 Core Audio / WASAPI，一键或开始专注时自动静音微信 / QQ / 飞书 / 浏览器 / 系统提示音，绝不静音 DeskSill 音频，关闭或退出自动恢复。
-- **液态磨砂玻璃 UI**：全新自习室悬浮胶囊、倒计时 HUD 与右侧双抽屉磨砂质感升级，默认「海屿晴蓝」配色，暗夜模式切换插件零白闪。
+- **极速启动与轻量瘦身（v1.4.0）**：优化冷启动与首次进入专注模式的加载速度，统一全局下拉/日期/开关控件体验，并精简资源体积，Windows 单文件便携版压缩至 199 MB。
 - **无限自定义**：支持**一键从本机 Wallpaper Engine 创意工坊导入动态壁纸**，也可导入任意本地 `.mp4 / .webm / .gif / 图片` 与 `.mp3 / .wav` 音频。
 - **专注不打扰**：开始专注自动进入纯净全屏，隐藏任务栏与多余控件；**轻滑鼠标或按 `Esc` 立即平滑淡出**，计时后台不中断。
 
@@ -99,9 +99,8 @@
 - 把 AI 生成的代码 **直接粘贴回 DeskSill，点击安装，立刻就能用**！全程零编译、无需装环境、不重启软件。
 - 内置 2 款官方示范插件：**🃏 艾宾浩斯记忆闪卡** & **💧 微习惯与喝水打卡**。
 
-> 🧩 **官方精选插件库已上线 → [mmmmiss/DeskSill-Plugins](https://github.com/mmmmiss/DeskSill-Plugins)**  
-> 首批 **6 款 100% 离线、原生适配 v1.3.0 Bento 首页卡片** 的精品插件，直接取用无需折腾：**⏳ 考试与目标倒数日** · **🌙 每日三问与复盘** · **📅 极简课表与日程** · **📖 生词本与听写默写** · **🎯 周目标与专注进度条** · **📌 桌面便签与灵感暂存**。  
-> 支持 **复制 `bundle.json` 粘贴秒装** 或 **国内加速下载 `.zip` 导入**（每个仅 5–8 KB），装完点击「放首页」即刻上桌！
+> 🧩 **官方精选插件商店已内置上线 → [mmmmiss/DeskSill-Plugins](https://github.com/mmmmiss/DeskSill-Plugins)**  
+> 首批 **6 款 100% 离线、原生适配 Bento 首页卡片** 的精品插件，支持在 **插件中心 → 官方精选** 一键直装与自动检测更新（也可复制 `bundle.json` 或下载 14–33 KB `.zip` 导入）：**⏳ 考试与目标倒数日** · **🌙 每日复盘** · **📖 生词本与听写默写** · **📌 桌面便签** · **🃏 艾宾浩斯闪卡** · **💧 每日喝水与微习惯**。装完点击「放首页」即刻上桌！
 
 <div align="center">
   <img src="docs/assets/ai-agent-plugin-demo.png" alt="AI Agent 一键生成插件实测" width="92%" />
@@ -153,7 +152,7 @@
 | :--- | :--- | :--- |
 | **📅 每日签到** | 一键打卡记录心情与学习心得、连续签到统计、365 天 GitHub 风格学习热力图 | 考研 / 考公 / 自律打卡 |
 | **🍅 番茄钟专注** | 倒计时 / 正计时、4K 沉浸全屏自习室、置顶悬浮迷你计时窗、7 首精选纯音乐、双轨自然白噪音混音、Windows 进程级勿扰模式、液态玻璃 UI、绑定待办自动计入专注时长 | 深度学习 / 写论文 / 居家办公 |
-| **✅ 待办与完成度** | 四象限优先级、子任务拆分自动算完成百分比、截止日期提醒、多维完成率统计图表 | 每日任务规划与复盘 |
+| **✅ 待办与计划** | 每日待办 + 飞书风格长期计划表，支持列表外置快捷修改分类/截止日期/优先级、多维排序、子任务拆分、一键加入今日与多维完成度统计 | 每日任务规划、长期目标追踪与复盘 |
 | **📝 知识笔记** | 所见即所得 Markdown 编辑器、`/` 快捷命令菜单、LaTeX 数学公式、代码高亮、`[[双向链接]]`、本地图片直接粘贴 | 课堂笔记 / 技术文档 / 知识库 |
 | **🧠 思维导图** | 类 XMind 快捷键（`Tab` 子节点 / `Enter` 同级节点）、自由缩放拖拽、**与 Markdown 一键互转**、高清 PNG/SVG 导出 | 梳理知识框架 / 读书笔记 |
 | **🔀 流程图** | 可视化拖拽节点连线、自动美化排版（Dagre）、分组框、高清 PNG/SVG 导出 | 算法逻辑 / 业务流程 / 毕设画图 |

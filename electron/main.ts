@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, Menu, nativeImage, net, protocol, screen, Tray } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, net, protocol, screen, shell, Tray } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, type AccentPreset, type FocusScreenSettings } from './config';
 import { closeDatabase, getDb, initDatabase } from './db/database';
@@ -160,6 +160,8 @@ function formatTrayTime(sec = 0): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+let lastTrayMenuKey = '';
+
 function refreshTrayTooltipAndMenu(): void {
   if (!tray) return;
   const status = lastPomodoroState?.status || 'idle';
@@ -180,6 +182,10 @@ function refreshTrayTooltipAndMenu(): void {
 
   const isFloatOpen = Boolean(floatingWindow && !floatingWindow.isDestroyed() && floatingWindow.isVisible());
   const isFocusOpen = Boolean(isImmersive && mainWindow && !mainWindow.isDestroyed());
+  const menuKey = `${status}:${isFocusOpen ? 1 : 0}:${isFloatOpen ? 1 : 0}`;
+  if (menuKey === lastTrayMenuKey) return;
+  lastTrayMenuKey = menuKey;
+
   const menu = Menu.buildFromTemplate([
     {
       label: '打开 DeskSill',
@@ -190,11 +196,19 @@ function refreshTrayTooltipAndMenu(): void {
       label: '今日快速签到',
       click: () => {
         focusMainWindow();
-        mainWindow?.webContents.send('tray:action', 'checkin');
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          const win = mainWindow;
+          sendWhenReady(win, () => win.webContents.send('tray:action', 'checkin'));
+        }
       },
     },
     {
-      label: status === 'running' ? `暂停番茄钟 (${formatTrayTime(sec)})` : '开始 / 继续番茄钟',
+      label:
+        status === 'running'
+          ? '暂停番茄钟'
+          : status === 'paused'
+            ? '继续番茄钟'
+            : '开始番茄钟',
       click: () => {
         mainWindow?.webContents.send('pomodoro:command', { action: 'toggle' });
       },
@@ -220,6 +234,67 @@ function refreshTrayTooltipAndMenu(): void {
     },
   ]);
   tray.setContextMenu(menu);
+}
+
+function sendWhenReady(win: BrowserWindow, fn: () => void): void {
+  if (win.isDestroyed()) return;
+  if (!win.webContents.isLoadingMainFrame()) {
+    fn();
+    return;
+  }
+  win.webContents.once('did-finish-load', () => {
+    if (!win.isDestroyed()) fn();
+  });
+}
+
+function attachWindowNavigationGuards(win: BrowserWindow, allowPluginSubframes = false): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        shell.openExternal(u.toString()).catch(() => {});
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+    return { action: 'deny' };
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const distIndexUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).toString();
+
+  win.webContents.on('will-navigate', (event, navUrl) => {
+    try {
+      if (devUrl) {
+        const expectedOrigin = new URL(devUrl).origin;
+        if (new URL(navUrl).origin === expectedOrigin) return;
+      } else {
+        const parsed = new URL(navUrl);
+        const parsedDist = new URL(distIndexUrl);
+        if (parsed.protocol === 'file:' && parsed.pathname === parsedDist.pathname) return;
+      }
+    } catch {
+      // block invalid URLs
+    }
+    event.preventDefault();
+  });
+
+  if (allowPluginSubframes) {
+    win.webContents.on('will-frame-navigate', (event) => {
+      try {
+        const target = new URL(event.url);
+        if (target.protocol === 'workbench-plugin:') return;
+        if (devUrl && target.origin === new URL(devUrl).origin) return;
+        if (!devUrl && target.protocol === 'file:') {
+          const parsedDist = new URL(distIndexUrl);
+          if (target.pathname === parsedDist.pathname) return;
+        }
+      } catch {
+        // block invalid URLs
+      }
+      event.preventDefault();
+    });
+  }
 }
 
 function createTray(): void {
@@ -258,7 +333,8 @@ function bringWindowToFront(win: BrowserWindow): void {
 
 function createMainWindow(): BrowserWindow {
   const config = loadConfig();
-  const isDark = config.theme === 'dark';
+  const isDark =
+    config.theme === 'dark' || (config.theme === 'system' && nativeTheme.shouldUseDarkColors);
   const iconPath = resolveIconPath();
 
   const win = new BrowserWindow({
@@ -286,6 +362,19 @@ function createMainWindow(): BrowserWindow {
   });
 
   win.loadURL(getAppUrl());
+  attachWindowNavigationGuards(win, true);
+
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error('[main] did-fail-load:', code, desc, url);
+  });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[main] render-process-gone:', details);
+  });
+  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) {
+      console.error('[renderer]', message, sourceId ? `(${sourceId}:${line})` : '');
+    }
+  });
 
   let shown = false;
   const showOnce = () => {
@@ -332,6 +421,15 @@ function createMainWindow(): BrowserWindow {
         closeFocusScreen();
       }
       win.hide();
+      return;
+    }
+    if (!isQuitting && !cfg.closeToTray && process.platform !== 'darwin') {
+      isQuitting = true;
+      if (floatingWindow && !floatingWindow.isDestroyed()) {
+        floatingWindow.destroy();
+        floatingWindow = null;
+      }
+      app.quit();
     }
   });
 
@@ -394,14 +492,32 @@ function createFloatingWindow(): BrowserWindow {
 
   win.setAlwaysOnTop(true, 'floating');
   win.loadURL(getAppUrl('/floating-timer'));
+  attachWindowNavigationGuards(win, false);
   win.webContents.once('did-finish-load', () => {
     if (lastPomodoroState) {
       win.webContents.send('pomodoro:state-sync', lastPomodoroState);
     }
   });
 
+  win.on('show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('floating-timer:changed', true);
+    }
+    refreshTrayTooltipAndMenu();
+  });
+
+  win.on('hide', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('floating-timer:changed', false);
+    }
+    refreshTrayTooltipAndMenu();
+  });
+
   win.on('closed', () => {
     floatingWindow = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('floating-timer:changed', false);
+    }
     refreshTrayTooltipAndMenu();
   });
 
@@ -424,11 +540,17 @@ function toggleFloatingTimer(show?: boolean): boolean {
     if (lastPomodoroState) {
       floatingWindow.webContents.send('pomodoro:state-sync', lastPomodoroState);
     }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('floating-timer:changed', true);
+    }
     refreshTrayTooltipAndMenu();
     return true;
   } else {
     if (floatingWindow && !floatingWindow.isDestroyed()) {
       floatingWindow.hide();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('floating-timer:changed', false);
     }
     refreshTrayTooltipAndMenu();
     return false;
@@ -518,11 +640,13 @@ function openFocusScreen(): boolean {
   isImmersive = true;
   immersiveTransitionGuardUntil = Date.now() + 300;
 
-  if (lastPomodoroState) {
-    win.webContents.send('pomodoro:state-sync', lastPomodoroState);
-  }
-  win.webContents.send('focus:config-sync', cfg.focusScreen);
-  win.webContents.send('focus:immersive-changed', true);
+  sendWhenReady(win, () => {
+    if (lastPomodoroState) {
+      win.webContents.send('pomodoro:state-sync', lastPomodoroState);
+    }
+    win.webContents.send('focus:config-sync', cfg.focusScreen);
+    win.webContents.send('focus:immersive-changed', true);
+  });
 
   applyImmersiveFullscreen(win, display);
   refreshTrayTooltipAndMenu();
@@ -569,6 +693,7 @@ const MEDIA_MIME_MAP: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
 };
 
 function createSafeFileReadableStream(
@@ -745,7 +870,7 @@ function setupAssetProtocol(): void {
             ? 'sounds'
             : 'assets';
       const targetDir = path.join(currentWorkspacePath, baseFolder);
-      const fullPath = resolveSafeSubPath(targetDir, filePart);
+      const fullPath = resolveSafeSubPath(targetDir, filePart, { requireChild: true });
       if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
         return new Response('Not found', { status: 404 });
       }
@@ -768,7 +893,7 @@ function setupMediaProtocol(): void {
             : 'wallpapers';
       const filePart = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
       const baseDir = path.join(getBuiltinMediaRoot(), category);
-      const fullPath = resolveSafeSubPath(baseDir, filePart);
+      const fullPath = resolveSafeSubPath(baseDir, filePart, { requireChild: true });
       if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
         return new Response('Media not found', { status: 404 });
       }
@@ -801,8 +926,10 @@ function setupPluginProtocol(): void {
       let relPath = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
       if (!relPath) relPath = 'index.html';
 
-      const pluginDir = resolveSafeSubPath(path.join(currentWorkspacePath, 'plugins'), pluginId);
-      const fullPath = resolveSafeSubPath(pluginDir, relPath);
+      const pluginDir = resolveSafeSubPath(path.join(currentWorkspacePath, 'plugins'), pluginId, {
+        requireChild: true,
+      });
+      const fullPath = resolveSafeSubPath(pluginDir, relPath, { requireChild: true });
       if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
         return new Response('Plugin file not found', { status: 404 });
       }
@@ -818,11 +945,35 @@ function setupPluginProtocol(): void {
           ? accentParam
           : loadConfig().accentColor || 'sky';
         html = injectPluginHtmlHead(html, isDark, validAccent, isWidget);
+
+        let hasSensitiveRead = false;
+        try {
+          const manifestPath = path.join(pluginDir, 'manifest.json');
+          if (fs.existsSync(manifestPath)) {
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
+              permissions?: unknown;
+            };
+            const perms = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+            hasSensitiveRead = perms.some((p) =>
+              p === 'notes:read' ||
+              p === 'todos:read' ||
+              p === 'pomodoro:read' ||
+              p === 'checkin:read'
+            );
+          }
+        } catch {
+          hasSensitiveRead = true;
+        }
+        const csp = hasSensitiveRead
+          ? "default-src 'self' workbench-plugin: data: blob: 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';"
+          : "default-src 'self' workbench-plugin: data: blob: 'unsafe-inline'; connect-src https:; media-src 'self' data: blob: https:; img-src 'self' data: blob: https:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';";
+
         return new Response(html, {
           status: 200,
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
+            'Content-Security-Policy': csp,
           },
         });
       }
@@ -849,7 +1000,8 @@ if (!gotLock) {
     setupMacApplicationMenu();
     const config = loadConfig();
     currentWorkspacePath = config.workspacePath;
-    currentWindowIsDark = config.theme === 'dark';
+    currentWindowIsDark =
+      config.theme === 'dark' || (config.theme === 'system' && nativeTheme.shouldUseDarkColors);
 
     await initDatabase(currentWorkspacePath);
     initializeWorkspaceData(currentWorkspacePath);
@@ -990,6 +1142,17 @@ if (!gotLock) {
       pendingFocusOnReady = false;
       focusMainWindow();
     }
+  }).catch((err) => {
+    console.error('[DeskSill] fatal startup error:', err);
+    try {
+      dialog.showErrorBox(
+        'DeskSill 启动失败',
+        err instanceof Error ? err.message : String(err)
+      );
+    } catch {
+      // ignore
+    }
+    app.exit(1);
   });
 
   app.on('activate', () => {
@@ -999,18 +1162,17 @@ if (!gotLock) {
   app.on('before-quit', (event) => {
     isQuitting = true;
     updaterService?.dispose();
-    if (dndManager && dndManager.isActive() && !dndQuitCleaned) {
+    if (dndManager && !dndQuitCleaned) {
       event.preventDefault();
       dndQuitCleaned = true;
       const cleanup = dndManager.dispose().catch(() => {});
-      const guard = new Promise<void>((resolve) => setTimeout(resolve, 1500));
+      const guard = new Promise<void>((resolve) => setTimeout(resolve, 2600));
       Promise.race([cleanup, guard]).finally(() => {
         closeDatabase();
         app.quit();
       });
       return;
     }
-    dndManager?.dispose().catch(() => {});
     closeDatabase();
   });
 

@@ -131,18 +131,18 @@ export const YearlyHeatmap: React.FC<YearlyHeatmapProps> = ({ heatmap, onSelectD
 
       {hovered && (
         <div
-          className="pointer-events-none absolute z-20 rounded-lg bg-[#171a23] text-white px-2.5 py-1.5 text-[11px] shadow-float whitespace-nowrap"
+          className="pointer-events-none absolute z-20 rounded-lg bg-[#171a23] border border-white/15 text-white px-2.5 py-1.5 text-[11px] shadow-float whitespace-nowrap"
           style={{
-            left: Math.min(Math.max(8, hovered.x - 45), svgWidth - 170),
-            top: Math.max(0, hovered.y - 54),
+            left: Math.max(4, Math.min(hovered.x - 45, svgWidth - 190)),
+            top: hovered.y < 52 ? hovered.y + 18 : hovered.y - 54,
           }}
         >
           <div className="font-semibold">{hovered.item.date}</div>
           <div className="text-slate-300">
             {hovered.item.checked
-              ? `已签到(${MOOD_LABEL[hovered.item.mood] || '良好'})`
+              ? `已签到 · ${MOOD_LABEL[hovered.item.mood] || '良好'}`
               : '未签到'}{' '}
-            · 专注 {hovered.item.focusMinutes}m · 完成 {hovered.item.completedTodos} 项
+            · 专注 {hovered.item.focusMinutes} 分钟 · 完成 {hovered.item.completedTodos} 项
           </div>
         </div>
       )}

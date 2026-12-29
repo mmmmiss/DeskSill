@@ -7,6 +7,7 @@ import { useDataStore } from './useDataStore';
 interface PomodoroEngineState extends PomodoroLiveState {
   sessionStartedAt: string | null;
   tickHandle: number | null;
+  isSaving: boolean;
   settings: PomodoroSettings;
 
   syncSettings: (settings: PomodoroSettings) => void;
@@ -43,11 +44,18 @@ function safeClamp(val: unknown, min: number, max: number, fallback: number): nu
 function modeSeconds(mode: PomodoroMode, s: PomodoroSettings): number {
   if (mode === 'focus') return safeClamp(s.focusMinutes, 1, 180, 25) * 60;
   if (mode === 'short_break') return safeClamp(s.shortBreakMinutes, 1, 60, 5) * 60;
-  if (mode === 'long_break') return safeClamp(s.longBreakMinutes, 1, 90, 15) * 60;
+  if (mode === 'long_break') return safeClamp(s.longBreakMinutes, 1, 60, 15) * 60;
   return 0;
 }
 
 export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
+  let phaseStartedAtMs: number | null = null;
+  let baseElapsedMs = 0;
+  let targetEndAtMs: number | null = null;
+  let visibilityCleanup: (() => void) | null = null;
+  let savingLock = false;
+  let sessionEpoch = 0;
+
   const pushLive = () => {
     const s = get();
     const payload: PomodoroLiveState = {
@@ -70,6 +78,16 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
       window.clearInterval(h);
       set({ tickHandle: null });
     }
+    if (visibilityCleanup) {
+      visibilityCleanup();
+      visibilityCleanup = null;
+    }
+  };
+
+  const resetWallClock = () => {
+    phaseStartedAtMs = null;
+    baseElapsedMs = 0;
+    targetEndAtMs = null;
   };
 
   const releaseAutoDnd = () => {
@@ -80,77 +98,136 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
   };
 
   const handleComplete = async () => {
+    if (savingLock) return;
+    savingLock = true;
+    const epoch = ++sessionEpoch;
     clearTick();
+    resetWallClock();
+
     const s = get();
     const endedAt = new Date().toISOString();
     const startedAt = s.sessionStartedAt || endedAt;
     const duration = s.mode === 'stopwatch' ? s.elapsedSeconds : s.totalSeconds;
 
-    set({ status: 'idle', sessionStartedAt: null });
+    set({ status: 'idle', sessionStartedAt: null, isSaving: true });
     releaseAutoDnd();
 
-    if (duration >= 10) {
-      try {
-        await window.workbenchAPI.pomodoro.recordSession({
-          todo_id: s.mode === 'focus' || s.mode === 'stopwatch' ? s.boundTodoId : null,
-          topic: s.boundTodoTitle || s.topic || '自由专注',
-          mode: s.mode,
-          duration_seconds: duration,
-          started_at: startedAt,
-          ended_at: endedAt,
-          completed: true,
-        });
-        useDataStore.getState().bumpPomodoro();
-        useDataStore.getState().bumpTodos();
-        useDataStore.getState().bumpCheckin();
-      } catch (err) {
-        console.error('Failed to save pomodoro session:', err);
+    try {
+      if (duration >= 10) {
+        try {
+          await window.workbenchAPI.pomodoro.recordSession({
+            todo_id: s.mode === 'focus' || s.mode === 'stopwatch' ? s.boundTodoId : null,
+            topic: s.boundTodoTitle || s.topic || '自由专注',
+            mode: s.mode,
+            duration_seconds: duration,
+            started_at: startedAt,
+            ended_at: endedAt,
+            completed: true,
+          });
+          useDataStore.getState().bumpPomodoro();
+          useDataStore.getState().bumpTodos();
+          useDataStore.getState().bumpCheckin();
+        } catch (err) {
+          console.error('Failed to save pomodoro session:', err);
+        }
       }
+
+      if (s.settings.soundEnabled) {
+        playChime(s.mode === 'focus' ? 'complete' : 'break');
+      }
+
+      const title = s.mode === 'focus' ? '专注时间结束！' : '休息结束，准备出发';
+      const body =
+        s.mode === 'focus'
+          ? `已完成「${s.boundTodoTitle || s.topic || '自由专注'}」 · ${Math.round(duration / 60)} 分钟`
+          : '可以开始下一轮专注番茄钟了';
+
+      if (s.settings.notificationEnabled) {
+        window.workbenchAPI?.system.notify(title, body);
+      }
+      useAppStore.getState().pushToast(title, 'success');
+
+      // Abort transition if user manually reset/skipped/changed mode/started during await
+      if (epoch !== sessionEpoch) return;
+
+      const latestSettings = get().settings;
+      if (s.mode === 'focus') {
+        const nextCycles = s.completedCycles + 1;
+        const interval = safeClamp(latestSettings.longBreakInterval, 2, 10, 4);
+        const nextMode: PomodoroMode =
+          nextCycles % interval === 0 ? 'long_break' : 'short_break';
+        const nextTotal = modeSeconds(nextMode, latestSettings);
+        set({
+          completedCycles: nextCycles,
+          mode: nextMode,
+          totalSeconds: nextTotal,
+          remainingSeconds: nextTotal,
+          elapsedSeconds: 0,
+        });
+        pushLive();
+        if (latestSettings.autoStartBreak) {
+          savingLock = false;
+          set({ isSaving: false });
+          get().start();
+          return;
+        }
+      } else if (s.mode === 'short_break' || s.mode === 'long_break') {
+        const nextTotal = modeSeconds('focus', latestSettings);
+        set({
+          mode: 'focus',
+          totalSeconds: nextTotal,
+          remainingSeconds: nextTotal,
+          elapsedSeconds: 0,
+        });
+        pushLive();
+        if (latestSettings.autoStartFocus) {
+          savingLock = false;
+          set({ isSaving: false });
+          get().start();
+          return;
+        }
+      } else {
+        set({ elapsedSeconds: 0 });
+        pushLive();
+      }
+    } finally {
+      savingLock = false;
+      set({ isSaving: false });
+    }
+  };
+
+  const syncWallClockTick = () => {
+    const state = get();
+    if (state.status !== 'running' || phaseStartedAtMs === null) {
+      clearTick();
+      return;
+    }
+    const now = Date.now();
+    if (state.mode === 'stopwatch') {
+      const nextElapsed = Math.max(0, Math.floor((baseElapsedMs + (now - phaseStartedAtMs)) / 1000));
+      if (nextElapsed !== state.elapsedSeconds) {
+        set({ elapsedSeconds: nextElapsed });
+        pushLive();
+      }
+      return;
     }
 
-    if (s.settings.soundEnabled) {
-      playChime(s.mode === 'focus' ? 'complete' : 'break');
-    }
+    const remainingMs =
+      targetEndAtMs !== null
+        ? Math.max(0, targetEndAtMs - now)
+        : Math.max(0, state.totalSeconds * 1000 - (baseElapsedMs + (now - phaseStartedAtMs)));
 
-    const title = s.mode === 'focus' ? '专注时间结束！' : '休息结束，准备出发';
-    const body =
-      s.mode === 'focus'
-        ? `已完成「${s.boundTodoTitle || s.topic || '自由专注'}」(${Math.round(duration / 60)} 分钟)`
-        : '可以开始下一轮专注番茄钟了';
-
-    if (s.settings.notificationEnabled) {
-      window.workbenchAPI?.system.notify(title, body);
-    }
-    useAppStore.getState().pushToast(title, 'success');
-
-    // Transition to next mode
-    if (s.mode === 'focus') {
-      const nextCycles = s.completedCycles + 1;
-      const interval = safeClamp(s.settings.longBreakInterval, 2, 10, 4);
-      const nextMode: PomodoroMode =
-        nextCycles % interval === 0 ? 'long_break' : 'short_break';
-      const nextTotal = modeSeconds(nextMode, s.settings);
-      set({
-        completedCycles: nextCycles,
-        mode: nextMode,
-        totalSeconds: nextTotal,
-        remainingSeconds: nextTotal,
-        elapsedSeconds: 0,
-      });
+    if (remainingMs <= 0) {
+      set({ remainingSeconds: 0, elapsedSeconds: state.totalSeconds });
       pushLive();
-      if (s.settings.autoStartBreak) get().start();
-    } else if (s.mode === 'short_break' || s.mode === 'long_break') {
-      const nextTotal = modeSeconds('focus', s.settings);
-      set({
-        mode: 'focus',
-        totalSeconds: nextTotal,
-        remainingSeconds: nextTotal,
-        elapsedSeconds: 0,
-      });
-      pushLive();
-      if (s.settings.autoStartFocus) get().start();
-    } else {
-      set({ elapsedSeconds: 0 });
+      void handleComplete();
+      return;
+    }
+
+    const nextRemaining = Math.min(state.totalSeconds, Math.ceil(remainingMs / 1000));
+    const nextElapsed = Math.min(state.totalSeconds, Math.max(0, state.totalSeconds - nextRemaining));
+    if (nextRemaining !== state.remainingSeconds || nextElapsed !== state.elapsedSeconds) {
+      set({ remainingSeconds: nextRemaining, elapsedSeconds: nextElapsed });
       pushLive();
     }
   };
@@ -167,6 +244,7 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     topic: '自由专注',
     sessionStartedAt: null,
     tickHandle: null,
+    isSaving: false,
     settings: DEFAULT_SETTINGS,
 
     syncSettings: (settings) => {
@@ -180,7 +258,9 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     },
 
     setMode: (mode) => {
+      sessionEpoch++;
       clearTick();
+      resetWallClock();
       const s = get();
       if (mode !== 'focus' && mode !== 'stopwatch') {
         releaseAutoDnd();
@@ -198,11 +278,21 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     },
 
     bindTodo: (todoId, todoTitle = '') => {
-      set({
-        boundTodoId: todoId,
-        boundTodoTitle: todoTitle,
-        topic: todoTitle || get().topic || '自由专注',
-      });
+      const prev = get();
+      if (todoId === null) {
+        const shouldResetTopic = Boolean(prev.boundTodoTitle) && prev.topic === prev.boundTodoTitle;
+        set({
+          boundTodoId: null,
+          boundTodoTitle: '',
+          topic: shouldResetTopic ? '自由专注' : prev.topic || '自由专注',
+        });
+      } else {
+        set({
+          boundTodoId: todoId,
+          boundTodoTitle: todoTitle,
+          topic: todoTitle || prev.topic || '自由专注',
+        });
+      }
       pushLive();
     },
 
@@ -216,8 +306,36 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
       if (cur.status === 'running') return;
       clearTick();
       const wasIdle = cur.status === 'idle';
-      const startedAt = cur.sessionStartedAt || new Date().toISOString();
-      set({ status: 'running', sessionStartedAt: startedAt });
+      if (wasIdle) {
+        sessionEpoch++;
+        baseElapsedMs = 0;
+      }
+
+      const now = Date.now();
+      let nextTotal = cur.totalSeconds;
+      let nextRemaining = cur.remainingSeconds;
+      let nextElapsed = cur.elapsedSeconds;
+
+      if (wasIdle && cur.mode !== 'stopwatch' && nextRemaining <= 0) {
+        nextTotal = modeSeconds(cur.mode, cur.settings);
+        nextRemaining = nextTotal;
+        nextElapsed = 0;
+      }
+
+      phaseStartedAtMs = now;
+      targetEndAtMs =
+        cur.mode === 'stopwatch'
+          ? null
+          : now + Math.max(0, nextTotal * 1000 - baseElapsedMs);
+
+      const startedAt = cur.sessionStartedAt || new Date(now).toISOString();
+      set({
+        status: 'running',
+        sessionStartedAt: startedAt,
+        totalSeconds: nextTotal,
+        remainingSeconds: nextRemaining,
+        elapsedSeconds: nextElapsed,
+      });
       pushLive();
 
       if (wasIdle && (cur.mode === 'focus' || cur.mode === 'stopwatch')) {
@@ -232,32 +350,38 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
         }
       }
 
-      const handle = window.setInterval(() => {
-        const state = get();
-        if (state.status !== 'running') {
-          clearTick();
-          return;
-        }
-        if (state.mode === 'stopwatch') {
-          set({ elapsedSeconds: state.elapsedSeconds + 1 });
-          pushLive();
-        } else {
-          if (state.remainingSeconds <= 1) {
-            set({ remainingSeconds: 0, elapsedSeconds: state.totalSeconds });
-            handleComplete();
-          } else {
-            set({
-              remainingSeconds: state.remainingSeconds - 1,
-              elapsedSeconds: state.elapsedSeconds + 1,
-            });
-            pushLive();
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        const onVisibility = () => {
+          if (document.visibilityState === 'visible') {
+            syncWallClockTick();
           }
-        }
-      }, 1000);
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        visibilityCleanup = () => document.removeEventListener('visibilitychange', onVisibility);
+      }
+
+      const handle = window.setInterval(syncWallClockTick, 250);
       set({ tickHandle: handle });
     },
 
     pause: () => {
+      const cur = get();
+      if (cur.status !== 'running') return;
+      if (phaseStartedAtMs !== null) {
+        baseElapsedMs += Math.max(0, Date.now() - phaseStartedAtMs);
+        phaseStartedAtMs = null;
+        targetEndAtMs = null;
+        if (cur.mode === 'stopwatch') {
+          set({ elapsedSeconds: Math.max(0, Math.floor(baseElapsedMs / 1000)) });
+        } else {
+          const remainingMs = Math.max(0, cur.totalSeconds * 1000 - baseElapsedMs);
+          const nextRemaining = Math.min(cur.totalSeconds, Math.ceil(remainingMs / 1000));
+          set({
+            remainingSeconds: nextRemaining,
+            elapsedSeconds: Math.min(cur.totalSeconds, Math.max(0, cur.totalSeconds - nextRemaining)),
+          });
+        }
+      }
       clearTick();
       set({ status: 'paused' });
       pushLive();
@@ -269,7 +393,9 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     },
 
     reset: () => {
+      sessionEpoch++;
       clearTick();
+      resetWallClock();
       releaseAutoDnd();
       const s = get();
       const total = modeSeconds(s.mode, s.settings);
@@ -284,16 +410,52 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     },
 
     finishEarlyAndSave: async () => {
+      if (savingLock) return;
+
+      // Flush exact wall-clock elapsed time if currently running
+      if (get().status === 'running' && phaseStartedAtMs !== null) {
+        const cur = get();
+        const totalElapsedMs = baseElapsedMs + Math.max(0, Date.now() - phaseStartedAtMs);
+        if (cur.mode === 'stopwatch') {
+          set({ elapsedSeconds: Math.max(0, Math.floor(totalElapsedMs / 1000)) });
+        } else {
+          const remainingMs = Math.max(0, cur.totalSeconds * 1000 - totalElapsedMs);
+          const nextRemaining = Math.min(cur.totalSeconds, Math.ceil(remainingMs / 1000));
+          set({
+            remainingSeconds: nextRemaining,
+            elapsedSeconds: Math.min(cur.totalSeconds, Math.max(0, cur.totalSeconds - nextRemaining)),
+          });
+        }
+      }
+
       const s = get();
       if (s.elapsedSeconds < 60 && s.mode !== 'stopwatch') {
         useAppStore.getState().pushToast('专注不足 1 分钟，未计入统计', 'info');
         get().reset();
         return;
       }
+
+      savingLock = true;
+      sessionEpoch++;
       clearTick();
+      resetWallClock();
+      releaseAutoDnd();
+
       const endedAt = new Date().toISOString();
       const startedAt = s.sessionStartedAt || endedAt;
       const duration = Math.max(1, s.elapsedSeconds);
+      const total = modeSeconds(s.mode, s.settings);
+
+      set({
+        status: 'idle',
+        totalSeconds: total,
+        remainingSeconds: total,
+        elapsedSeconds: 0,
+        sessionStartedAt: null,
+        isSaving: true,
+      });
+      pushLive();
+
       try {
         await window.workbenchAPI.pomodoro.recordSession({
           todo_id: s.mode === 'focus' || s.mode === 'stopwatch' ? s.boundTodoId : null,
@@ -307,15 +469,22 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
         useDataStore.getState().bumpPomodoro();
         useDataStore.getState().bumpTodos();
         useDataStore.getState().bumpCheckin();
-        useAppStore.getState().pushToast(`已保存 ${Math.max(1, Math.round(duration / 60))} 分钟专注记录`, 'success');
+        useAppStore
+          .getState()
+          .pushToast(`已保存 ${Math.max(1, Math.round(duration / 60))} 分钟专注记录`, 'success');
       } catch (err) {
         console.error(err);
+        useAppStore.getState().pushToast('保存专注记录失败', 'error');
+      } finally {
+        savingLock = false;
+        set({ isSaving: false });
       }
-      get().reset();
     },
 
     skip: () => {
+      sessionEpoch++;
       clearTick();
+      resetWallClock();
       releaseAutoDnd();
       const s = get();
       const nextMode: PomodoroMode = s.mode === 'focus' ? 'short_break' : 'focus';
@@ -332,7 +501,9 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
     },
 
     startForTodo: (todoId, title) => {
+      sessionEpoch++;
       clearTick();
+      resetWallClock();
       const s = get();
       const total = modeSeconds('focus', s.settings);
       set({

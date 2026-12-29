@@ -89,4 +89,62 @@ describe('LocalDatabase & core metrics', () => {
     expect(stats.byCategory.length).toBe(2);
     db.close();
   });
+
+  it('migrates v1.3.0 (schema v4) database cleanly to v1.4.0 (schema v5) without data loss', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const initSqlJs = (await import('sql.js')).default;
+    const { MIGRATIONS } = await import('../electron/db/migrations');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desksill-mig-'));
+    const dbPath = path.join(tmpDir, 'legacy-v4.db');
+    try {
+      const wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm');
+      const wasm = fs.readFileSync(wasmPath);
+      const SQL = await initSqlJs({
+        wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) as ArrayBuffer,
+      });
+      const legacy = new SQL.Database();
+      for (const m of MIGRATIONS.filter((x) => x.version <= 4)) {
+        legacy.run(m.sql);
+        legacy.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [
+          m.version,
+          m.name,
+          '2026-12-01T00:00:00Z',
+        ]);
+      }
+      // Seed realistic v1.3.0 user records
+      legacy.run(
+        `INSERT INTO checkins (date, mood, note, focus_minutes, completed_todos, created_at)
+         VALUES ('2026-12-01', 'great', '旧版打卡', 50, 2, '2026-12-01T08:00:00Z')`
+      );
+      legacy.run(
+        `INSERT INTO todo_goals (title, category, target_value, current_value, unit, status, created_at, updated_at)
+         VALUES ('旧版刷题目标', '算法', 100, 42, '题', 'active', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z')`
+      );
+      legacy.run(
+        `INSERT INTO todos (title, category, priority, due_date, status, goal_id, created_at, updated_at)
+         VALUES ('旧版未完成待办', '学习', 'high', '2026-12-29', 'todo', 1, '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z')`
+      );
+      legacy.run(
+        `INSERT INTO plugin_kv (plugin_id, key, value_json, updated_at)
+         VALUES ('exam-countdown', 'goals_v2', '[{"title":"考研"}]', '2026-12-01T08:00:00Z')`
+      );
+      fs.writeFileSync(dbPath, Buffer.from(legacy.export()));
+      legacy.close();
+
+      // Open with v1.4.0 LocalDatabase (runs migration v5)
+      const upgraded = await LocalDatabase.open(dbPath);
+      const versions = upgraded.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+      expect(versions.map((v) => v.version)).toContain(5);
+      expect(upgraded.get<{ note: string }>('SELECT note FROM checkins WHERE date = ?', ['2026-12-01'])?.note).toBe('旧版打卡');
+      expect(upgraded.get<{ current_value: number }>('SELECT current_value FROM todo_goals WHERE title = ?', ['旧版刷题目标'])?.current_value).toBe(42);
+      expect(upgraded.get<{ title: string }>('SELECT title FROM todos WHERE goal_id = 1')?.title).toBe('旧版未完成待办');
+      expect(upgraded.get<{ value_json: string }>('SELECT value_json FROM plugin_kv WHERE plugin_id = ?', ['exam-countdown'])?.value_json).toContain('考研');
+      upgraded.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

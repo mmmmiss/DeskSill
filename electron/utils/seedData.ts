@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LocalDatabase } from '../db/database';
+import { writeFileAtomicSync } from './atomicWrite';
 import { serializeFrontmatter } from './markdownMeta';
 
 function formatDate(d: Date): string {
@@ -11,6 +12,11 @@ function formatDate(d: Date): string {
 }
 
 export function seedWorkspaceIfEmpty(workspacePath: string, db: LocalDatabase): void {
+  const markerPath = path.join(workspacePath, '.workbench', '.seeded');
+  if (fs.existsSync(markerPath)) {
+    return;
+  }
+
   const notesDir = path.join(workspacePath, 'notes');
   const mindmapsDir = path.join(workspacePath, 'mindmaps');
   const flowchartsDir = path.join(workspacePath, 'flowcharts');
@@ -18,6 +24,27 @@ export function seedWorkspaceIfEmpty(workspacePath: string, db: LocalDatabase): 
   const today = formatDate(new Date());
 
   const existingNotes = fs.existsSync(notesDir) ? fs.readdirSync(notesDir) : [];
+  const existingMaps = fs.existsSync(mindmapsDir) ? fs.readdirSync(mindmapsDir) : [];
+  const existingFlows = fs.existsSync(flowchartsDir) ? fs.readdirSync(flowchartsDir) : [];
+  const todoCount = Number(db.get<{ c: number }>('SELECT COUNT(*) AS c FROM todos')?.c ?? 0);
+  const checkinCount = Number(db.get<{ c: number }>('SELECT COUNT(*) AS c FROM checkins')?.c ?? 0);
+  const pomoCount = Number(db.get<{ c: number }>('SELECT COUNT(*) AS c FROM pomodoro_sessions')?.c ?? 0);
+  const goalCount = Number(db.get<{ c: number }>('SELECT COUNT(*) AS c FROM todo_goals')?.c ?? 0);
+
+  // Existing workspace already has user data — record marker and never re-seed demo data
+  if (
+    existingNotes.length > 0 ||
+    existingMaps.length > 0 ||
+    existingFlows.length > 0 ||
+    todoCount > 0 ||
+    checkinCount > 0 ||
+    pomoCount > 0 ||
+    goalCount > 0
+  ) {
+    writeFileAtomicSync(markerPath, JSON.stringify({ seededAt: now, existingWorkspace: true }));
+    return;
+  }
+
   if (existingNotes.length === 0) {
     const guideDir = path.join(notesDir, '新手指南');
     fs.mkdirSync(guideDir, { recursive: true });
@@ -102,7 +129,6 @@ $$\\text{掌握度} = \\text{理解深度} \\times \\text{主动回忆次数}$$
     );
   }
 
-  const existingMaps = fs.existsSync(mindmapsDir) ? fs.readdirSync(mindmapsDir) : [];
   if (existingMaps.length === 0) {
     const demoMap = {
       id: 'demo-learning-map',
@@ -161,7 +187,6 @@ $$\\text{掌握度} = \\text{理解深度} \\times \\text{主动回忆次数}$$
     );
   }
 
-  const existingFlows = fs.existsSync(flowchartsDir) ? fs.readdirSync(flowchartsDir) : [];
   if (existingFlows.length === 0) {
     const demoFlow = {
       id: 'demo-study-flow',
@@ -197,8 +222,7 @@ $$\\text{掌握度} = \\text{理解深度} \\times \\text{主动回忆次数}$$
   }
 
   // Seed initial todos only when database has zero todos
-  const todoCount = db.get<{ c: number }>('SELECT COUNT(*) AS c FROM todos');
-  if ((todoCount?.c ?? 0) === 0) {
+  if (todoCount === 0) {
     const r1 = db.run(
       `INSERT INTO todos (title, description, category, tags_json, priority, due_date, status, estimated_pomodoros, linked_note_path, sort_order, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?, 0, ?, ?)`,
@@ -238,4 +262,6 @@ $$\\text{掌握度} = \\text{理解深度} \\times \\text{主动回忆次数}$$
     db.run('INSERT INTO todo_subtasks (todo_id, title, done, sort_order, created_at) VALUES (?, ?, 0, 0, ?)', [r2.lastInsertRowid, '提炼 3 个核心问题', now]);
     db.run('INSERT INTO todo_subtasks (todo_id, title, done, sort_order, created_at) VALUES (?, ?, 0, 1, ?)', [r2.lastInsertRowid, '导出导图并嵌入笔记', now]);
   }
+
+  writeFileAtomicSync(markerPath, JSON.stringify({ seededAt: now }));
 }

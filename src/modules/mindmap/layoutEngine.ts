@@ -81,11 +81,13 @@ export function computeMindMapLayout(
   const edges: LayoutEdge[] = [];
 
   if (layout === 'org') {
-    const measureSubtreeWidth = (node: MindMapNode, depth: number): number => {
+    const measureSubtreeWidth = (node: MindMapNode, depth: number, visited = new Set<string>()): number => {
+      if (visited.has(node.id)) return estimateNodeSize(node.text, depth).width;
+      visited.add(node.id);
       const sz = estimateNodeSize(node.text, depth);
       if (node.collapsed || !node.children?.length) return sz.width;
       const childrenW =
-        node.children.reduce((acc, ch) => acc + measureSubtreeWidth(ch, depth + 1), 0) +
+        node.children.reduce((acc, ch) => acc + measureSubtreeWidth(ch, depth + 1, visited), 0) +
         ORG_H_GAP * (node.children.length - 1);
       return Math.max(sz.width, childrenW);
     };
@@ -96,8 +98,11 @@ export function computeMindMapLayout(
       centerX: number,
       topY: number,
       parentBox: LayoutNodeBox | null,
-      branchColor: string
+      branchColor: string,
+      visited = new Set<string>()
     ) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
       const sz = estimateNodeSize(node.text, depth);
       const box: LayoutNodeBox = {
         id: node.id,
@@ -135,7 +140,7 @@ export function computeMindMapLayout(
         node.children.forEach((ch, idx) => {
           const w = widths[idx];
           const color = depth === 0 ? palette[idx % palette.length] : box.branchColor;
-          placeOrg(ch, depth + 1, curX + w / 2, topY + sz.height + ORG_V_GAP, box, color);
+          placeOrg(ch, depth + 1, curX + w / 2, topY + sz.height + ORG_V_GAP, box, color, visited);
           curX += w + ORG_H_GAP;
         });
       }
@@ -144,11 +149,13 @@ export function computeMindMapLayout(
     placeOrg(root, 0, 0, 0, null, palette[0]);
   } else {
     // Horizontal logic (all right) or classic mindmap (balanced left + right)
-    const measureSubtreeHeight = (node: MindMapNode, depth: number): number => {
+    const measureSubtreeHeight = (node: MindMapNode, depth: number, visited = new Set<string>()): number => {
+      if (visited.has(node.id)) return estimateNodeSize(node.text, depth).height;
+      visited.add(node.id);
       const sz = estimateNodeSize(node.text, depth);
       if (node.collapsed || !node.children?.length) return sz.height;
       const childrenH =
-        node.children.reduce((acc, ch) => acc + measureSubtreeHeight(ch, depth + 1), 0) +
+        node.children.reduce((acc, ch) => acc + measureSubtreeHeight(ch, depth + 1, visited), 0) +
         V_GAP * (node.children.length - 1);
       return Math.max(sz.height, childrenH);
     };
@@ -160,8 +167,11 @@ export function computeMindMapLayout(
       anchorX: number,
       centerY: number,
       parentBox: LayoutNodeBox,
-      branchColor: string
+      branchColor: string,
+      visited = new Set<string>()
     ) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
       const sz = estimateNodeSize(node.text, depth);
       const x = side === 'right' ? anchorX : anchorX - sz.width;
       const y = centerY - sz.height / 2;
@@ -199,7 +209,7 @@ export function computeMindMapLayout(
         node.children.forEach((ch, idx) => {
           const h = heights[idx];
           const nextAnchorX = side === 'right' ? box.x + box.width + H_GAP : box.x - H_GAP;
-          placeHorizontal(ch, depth + 1, side, nextAnchorX, curY + h / 2, box, box.branchColor);
+          placeHorizontal(ch, depth + 1, side, nextAnchorX, curY + h / 2, box, box.branchColor, visited);
           curY += h + V_GAP;
         });
       }

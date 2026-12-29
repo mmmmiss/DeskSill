@@ -7,7 +7,7 @@ interface OutlineBacklinksPanelProps {
   headings: HeadingItem[];
   outgoingLinks: ParsedWikiLink[];
   backlinks: BacklinkItem[];
-  onClickHeading: (text: string) => void;
+  onClickHeading: (text: string, index: number) => void;
   onNavigateLink: (link: ParsedWikiLink) => void;
   onOpenNotePath: (relPath: string) => void;
 }
@@ -28,14 +28,14 @@ export const OutlineBacklinksPanel: React.FC<OutlineBacklinksPanelProps> = ({
           <List className="w-3.5 h-3.5" /> 文章大纲
         </div>
         {headings.length === 0 ? (
-          <div className="text-xs text-txt-muted pl-1">暂无标题（输入 # 创建）</div>
+          <div className="text-xs text-txt-muted pl-1">暂无标题</div>
         ) : (
           <div className="space-y-0.5">
-            {headings.map((h, i) => (
+            {headings.map((h) => (
               <button
-                key={`${h.text}-${i}`}
+                key={`${h.index}-${h.text}`}
                 type="button"
-                onClick={() => onClickHeading(h.text)}
+                onClick={() => onClickHeading(h.text, h.index)}
                 style={{ paddingLeft: `${8 + (h.level - 1) * 12}px` }}
                 className="w-full text-left text-xs text-txt-secondary hover:text-primary hover:bg-hover py-1 pr-2 rounded-lg truncate transition"
               >
@@ -52,7 +52,7 @@ export const OutlineBacklinksPanel: React.FC<OutlineBacklinksPanelProps> = ({
           <ArrowUpRight className="w-3.5 h-3.5" /> 引用 / 出链 ({outgoingLinks.length})
         </div>
         {outgoingLinks.length === 0 ? (
-          <div className="text-xs text-txt-muted pl-1">输入 [[ 可链接笔记或导图</div>
+          <div className="text-xs text-txt-muted pl-1">暂无出链</div>
         ) : (
           <div className="space-y-1">
             {outgoingLinks.map((lk) => (
@@ -82,7 +82,7 @@ export const OutlineBacklinksPanel: React.FC<OutlineBacklinksPanelProps> = ({
           <Link2 className="w-3.5 h-3.5" /> 反向链接 ({backlinks.length})
         </div>
         {backlinks.length === 0 ? (
-          <div className="text-xs text-txt-muted pl-1">暂无其他笔记引用当前文档</div>
+          <div className="text-xs text-txt-muted pl-1">暂无反向链接</div>
         ) : (
           <div className="space-y-1.5">
             {backlinks.map((bl) => (

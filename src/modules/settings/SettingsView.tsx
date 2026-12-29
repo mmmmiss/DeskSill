@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Download,
   FolderOpen,
@@ -9,14 +10,18 @@ import {
   Moon,
   Puzzle,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Sun,
 } from 'lucide-react';
+import { Modal } from '../../components/common/Modal';
 import { formatUpdateDate, getInstallKindLabel } from '../../components/common/UpdateModal';
+import { WbSwitch } from '../../components/common/WbSwitch';
 import { ACCENT_PRESETS } from '../../core/themes';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
+import { useFocusMusicStore } from '../../store/useFocusMusicStore';
 import { usePomodoroStore } from '../../store/usePomodoroStore';
 import type { ThemeMode, UpdateDownloadSource } from '../../types/workbench';
 
@@ -26,6 +31,9 @@ export const SettingsView: React.FC = () => {
   const setAccentColor = useAppStore((s) => s.setAccentColor);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const updateConfig = useAppStore((s) => s.updateConfig);
+  const refreshPlugins = useAppStore((s) => s.refreshPlugins);
+  const refreshMediaAssets = useAppStore((s) => s.refreshMediaAssets);
+  const consumePendingNavigation = useAppStore((s) => s.consumePendingNavigation);
   const pushToast = useAppStore((s) => s.pushToast);
   const updateState = useAppStore((s) => s.updateState);
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
@@ -42,6 +50,24 @@ export const SettingsView: React.FC = () => {
     platform: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
+  const [focusMinDraft, setFocusMinDraft] = useState(() => String(config?.pomodoro.focusMinutes ?? 25));
+  const [shortBreakDraft, setShortBreakDraft] = useState(() => String(config?.pomodoro.shortBreakMinutes ?? 5));
+  const [longBreakDraft, setLongBreakDraft] = useState(() => String(config?.pomodoro.longBreakMinutes ?? 15));
+  const [longIntervalDraft, setLongIntervalDraft] = useState(() => String(config?.pomodoro.longBreakInterval ?? 4));
+
+  useEffect(() => {
+    if (!config) return;
+    setFocusMinDraft(String(config.pomodoro.focusMinutes));
+    setShortBreakDraft(String(config.pomodoro.shortBreakMinutes));
+    setLongBreakDraft(String(config.pomodoro.longBreakMinutes));
+    setLongIntervalDraft(String(config.pomodoro.longBreakInterval));
+  }, [
+    config?.pomodoro.focusMinutes,
+    config?.pomodoro.shortBreakMinutes,
+    config?.pomodoro.longBreakMinutes,
+    config?.pomodoro.longBreakInterval,
+  ]);
 
   useEffect(() => {
     window.workbenchAPI.system.getAppInfo().then(setAppInfo);
@@ -49,14 +75,31 @@ export const SettingsView: React.FC = () => {
 
   if (!config) return null;
 
+  const syncWorkspaceRuntimeAfterSwitch = async () => {
+    await refreshPlugins();
+    await refreshMediaAssets();
+    usePomodoroStore.getState().bindTodo(null, '');
+    consumePendingNavigation();
+    const musicState = useFocusMusicStore.getState();
+    if (musicState.currentTrackId?.startsWith('local:')) {
+      const validIds = new Set(useAppStore.getState().customSounds.map((s) => s.id));
+      if (!validIds.has(musicState.currentTrackId)) {
+        musicState.handleLocalTrackRemoved(musicState.currentTrackId);
+      }
+    }
+    bumpAll();
+  };
+
   const handleChooseDir = async () => {
     const dir = await window.workbenchAPI.system.chooseWorkspaceDir();
     if (!dir) return;
     setBusy(true);
     try {
       await updateConfig({ workspacePath: dir });
-      bumpAll();
+      await syncWorkspaceRuntimeAfterSwitch();
       pushToast(`已切换数据目录：${dir}`, 'success');
+    } catch (err) {
+      pushToast(`切换目录失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -70,6 +113,28 @@ export const SettingsView: React.FC = () => {
         const kb = Math.round((res.sizeBytes || 0) / 1024);
         pushToast(`备份成功！共 ${res.fileCount} 个文件 (${kb} KB)`, 'success');
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreZip = async () => {
+    setBusy(true);
+    try {
+      const res = await window.workbenchAPI.system.restoreBackupZip();
+      if (res.canceled) return;
+      if (!res.ok) {
+        pushToast(res.error || '恢复备份失败', 'error');
+        return;
+      }
+      setRestoreModalOpen(false);
+      await syncWorkspaceRuntimeAfterSwitch();
+      pushToast(
+        `已恢复 ${res.restoredFiles ?? 0} 个文件，旧数据已自动备份`,
+        'success'
+      );
+    } catch (err) {
+      pushToast(`恢复备份失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -109,9 +174,6 @@ export const SettingsView: React.FC = () => {
               </span>
             </div>
             <div className="font-mono text-txt break-all">{config.workspacePath}</div>
-            <div className="text-txt-muted pt-1">
-              结构化统计保存在 <code>.workbench/workbench.sqlite</code>；笔记保存在 <code>notes/</code>（标准 Markdown），导图与流程图保存在 <code>mindmaps/</code>、<code>flowcharts/</code>。
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -124,8 +186,11 @@ export const SettingsView: React.FC = () => {
             <button type="button" disabled={busy} onClick={handleReindex} className="wb-btn-outline text-xs">
               <RefreshCw className="w-3.5 h-3.5" /> 重建文件索引
             </button>
+            <button type="button" disabled={busy} onClick={() => setRestoreModalOpen(true)} className="wb-btn-outline text-xs">
+              <RotateCcw className="w-3.5 h-3.5" /> 从 ZIP 恢复
+            </button>
             <button type="button" disabled={busy} onClick={handleBackup} className="wb-btn-primary text-xs">
-              <Archive className="w-3.5 h-3.5" /> 一键导出 ZIP 备份
+              <Archive className="w-3.5 h-3.5" /> 导出 ZIP 备份
             </button>
           </div>
         </section>
@@ -158,7 +223,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <div className="pt-2 border-t border-border">
-            <div className="text-xs font-medium text-txt-secondary mb-2.5">强调色配色方案（自动同步所有插件）</div>
+            <div className="text-xs font-medium text-txt-secondary mb-2.5">强调色配色方案</div>
             <div className="flex flex-wrap gap-2.5">
               {ACCENT_PRESETS.map((preset) => {
                 const active = (config.accentColor || 'sky') === preset.id;
@@ -201,18 +266,17 @@ export const SettingsView: React.FC = () => {
             </button>
           </div>
 
-          <label className="flex items-center justify-between pt-2 border-t border-border cursor-pointer">
+          <div className="flex items-center justify-between pt-2 border-t border-border">
             <div>
               <div className="text-sm font-medium text-txt">点击关闭按钮时最小化到系统托盘</div>
-              <div className="text-xs text-txt-muted">保持番茄钟计时、系统通知与桌面置顶小窗在后台运行</div>
             </div>
-            <input
-              type="checkbox"
+            <WbSwitch
+              size="md"
               checked={config.closeToTray}
-              onChange={(e) => updateConfig({ closeToTray: e.target.checked })}
-              className="w-4 h-4 accent-primary"
+              onChange={(checked) => updateConfig({ closeToTray: checked })}
+              ariaLabel="点击关闭按钮时最小化到系统托盘"
             />
-          </label>
+          </div>
         </section>
 
         {/* Pomodoro Defaults */}
@@ -220,100 +284,112 @@ export const SettingsView: React.FC = () => {
           <div className="text-sm font-semibold text-txt">番茄钟默认参数</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div>
-              <label className="text-txt-muted block mb-1">专注时长 (分)</label>
+              <label className="text-txt-muted block mb-1">专注分钟</label>
               <input
                 type="number"
                 min={1}
                 max={180}
-                value={config.pomodoro.focusMinutes}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  updatePomo({ focusMinutes: Number.isFinite(n) ? Math.max(1, Math.min(180, Math.round(n))) : 25 });
+                value={focusMinDraft}
+                onChange={(e) => setFocusMinDraft(e.target.value)}
+                onBlur={(e) => {
+                  const n = Number(e.target.value.trim());
+                  const v = e.target.value.trim() !== '' && Number.isFinite(n) ? Math.max(1, Math.min(180, Math.round(n))) : 25;
+                  setFocusMinDraft(String(v));
+                  if (v !== config.pomodoro.focusMinutes) updatePomo({ focusMinutes: v });
                 }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                 className="wb-input text-xs"
               />
             </div>
             <div>
-              <label className="text-txt-muted block mb-1">短休息 (分)</label>
+              <label className="text-txt-muted block mb-1">短休息分钟</label>
               <input
                 type="number"
                 min={1}
                 max={60}
-                value={config.pomodoro.shortBreakMinutes}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  updatePomo({ shortBreakMinutes: Number.isFinite(n) ? Math.max(1, Math.min(60, Math.round(n))) : 5 });
+                value={shortBreakDraft}
+                onChange={(e) => setShortBreakDraft(e.target.value)}
+                onBlur={(e) => {
+                  const n = Number(e.target.value.trim());
+                  const v = e.target.value.trim() !== '' && Number.isFinite(n) ? Math.max(1, Math.min(60, Math.round(n))) : 5;
+                  setShortBreakDraft(String(v));
+                  if (v !== config.pomodoro.shortBreakMinutes) updatePomo({ shortBreakMinutes: v });
                 }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                 className="wb-input text-xs"
               />
             </div>
             <div>
-              <label className="text-txt-muted block mb-1">长休息 (分)</label>
+              <label className="text-txt-muted block mb-1">长休息分钟</label>
               <input
                 type="number"
                 min={1}
-                max={90}
-                value={config.pomodoro.longBreakMinutes}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  updatePomo({ longBreakMinutes: Number.isFinite(n) ? Math.max(1, Math.min(90, Math.round(n))) : 15 });
+                max={60}
+                value={longBreakDraft}
+                onChange={(e) => setLongBreakDraft(e.target.value)}
+                onBlur={(e) => {
+                  const n = Number(e.target.value.trim());
+                  const v = e.target.value.trim() !== '' && Number.isFinite(n) ? Math.max(1, Math.min(60, Math.round(n))) : 15;
+                  setLongBreakDraft(String(v));
+                  if (v !== config.pomodoro.longBreakMinutes) updatePomo({ longBreakMinutes: v });
                 }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                 className="wb-input text-xs"
               />
             </div>
             <div>
-              <label className="text-txt-muted block mb-1">长休间隔 (轮)</label>
+              <label className="text-txt-muted block mb-1">长休间隔轮次</label>
               <input
                 type="number"
                 min={2}
                 max={10}
-                value={config.pomodoro.longBreakInterval}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  updatePomo({ longBreakInterval: Number.isFinite(n) ? Math.max(2, Math.min(10, Math.round(n))) : 4 });
+                value={longIntervalDraft}
+                onChange={(e) => setLongIntervalDraft(e.target.value)}
+                onBlur={(e) => {
+                  const n = Number(e.target.value.trim());
+                  const v = e.target.value.trim() !== '' && Number.isFinite(n) ? Math.max(2, Math.min(10, Math.round(n))) : 4;
+                  setLongIntervalDraft(String(v));
+                  if (v !== config.pomodoro.longBreakInterval) updatePomo({ longBreakInterval: v });
                 }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                 className="wb-input text-xs"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-border">
-            <label className="flex items-center gap-2 text-txt-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-elevated/45 border border-border px-3 py-2 text-txt-secondary">
+              <span>倒计时结束时播放温和提示音</span>
+              <WbSwitch
                 checked={config.pomodoro.soundEnabled}
-                onChange={(e) => updatePomo({ soundEnabled: e.target.checked })}
-                className="accent-primary"
+                onChange={(checked) => updatePomo({ soundEnabled: checked })}
+                ariaLabel="倒计时结束时播放温和提示音"
               />
-              倒计时结束时播放温和提示音
-            </label>
-            <label className="flex items-center gap-2 text-txt-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-elevated/45 border border-border px-3 py-2 text-txt-secondary">
+              <span>发送系统桌面通知</span>
+              <WbSwitch
                 checked={config.pomodoro.notificationEnabled}
-                onChange={(e) => updatePomo({ notificationEnabled: e.target.checked })}
-                className="accent-primary"
+                onChange={(checked) => updatePomo({ notificationEnabled: checked })}
+                ariaLabel="发送系统桌面通知"
               />
-              发送系统桌面通知
-            </label>
-            <label className="flex items-center gap-2 text-txt-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-elevated/45 border border-border px-3 py-2 text-txt-secondary">
+              <span>专注结束后自动开始休息</span>
+              <WbSwitch
                 checked={config.pomodoro.autoStartBreak}
-                onChange={(e) => updatePomo({ autoStartBreak: e.target.checked })}
-                className="accent-primary"
+                onChange={(checked) => updatePomo({ autoStartBreak: checked })}
+                ariaLabel="专注结束后自动开始休息"
               />
-              专注结束后自动开始休息
-            </label>
-            <label className="flex items-center gap-2 text-txt-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-elevated/45 border border-border px-3 py-2 text-txt-secondary">
+              <span>休息结束后自动开始下一轮专注</span>
+              <WbSwitch
                 checked={config.pomodoro.autoStartFocus}
-                onChange={(e) => updatePomo({ autoStartFocus: e.target.checked })}
-                className="accent-primary"
+                onChange={(checked) => updatePomo({ autoStartFocus: checked })}
+                ariaLabel="休息结束后自动开始下一轮专注"
               />
-              休息结束后自动开始下一轮专注
-            </label>
+            </div>
           </div>
         </section>
 
@@ -332,7 +408,7 @@ export const SettingsView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-txt">
-                  DeskSill v{appInfo?.version || updateState?.currentVersion || '1.3.0'}
+                  DeskSill v{appInfo?.version || updateState?.currentVersion || '1.4.0'}
                 </span>
                 {updateState?.status === 'available' && updateState.release && (
                   <span className="wb-badge bg-primary text-white">
@@ -397,15 +473,11 @@ export const SettingsView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div>
               <div className="text-sm font-medium text-txt">自动静默检查更新</div>
-              <div className="text-xs text-txt-muted">
-                启动时与每 24 小时后台检查一次（6 小时冷却），断网完全静默不打扰
-              </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={config.updates?.autoCheck ?? true}
-              onClick={() =>
+            <WbSwitch
+              size="md"
+              checked={config.updates?.autoCheck ?? true}
+              onChange={(checked) =>
                 updateConfig({
                   updates: {
                     ...(config.updates || {
@@ -414,29 +486,19 @@ export const SettingsView: React.FC = () => {
                       lastCheckedAt: null,
                       downloadSource: 'auto',
                     }),
-                    autoCheck: !(config.updates?.autoCheck ?? true),
+                    autoCheck: checked,
                   },
                 })
               }
-              className={`relative w-10 h-5.5 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 ${
-                (config.updates?.autoCheck ?? true) ? 'bg-primary' : 'bg-border-strong'
-              }`}
-              style={{ height: '22px' }}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full bg-white shadow transition-transform duration-200 ${
-                  (config.updates?.autoCheck ?? true) ? 'translate-x-[18px]' : 'translate-x-0'
-                }`}
-              />
-            </button>
+              ariaLabel="自动静默检查更新"
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border text-xs">
             <div>
               <div className="text-sm font-medium text-txt">更新下载线路</div>
-              <div className="text-xs text-txt-muted">默认优先 GitHub 直连，失败时自动切换国内加速镜像</div>
             </div>
-            <div className="inline-flex p-0.5 rounded-xl bg-elevated border border-border">
+            <div className="wb-segment">
               {(
                 [
                   { id: 'auto', label: '自动优选' },
@@ -462,8 +524,8 @@ export const SettingsView: React.FC = () => {
                         },
                       })
                     }
-                    className={`px-2.5 py-1 rounded-lg font-medium transition ${
-                      active ? 'bg-primary text-white shadow-sm' : 'text-txt-secondary hover:text-txt'
+                    className={`wb-segment-item py-1 px-2.5 ${
+                      active ? 'wb-segment-item-active' : ''
                     }`}
                   >
                     {opt.label}
@@ -514,9 +576,45 @@ export const SettingsView: React.FC = () => {
         </section>
 
         <div className="text-center text-xs text-txt-muted pb-4">
-          DeskSill v{appInfo?.version || '1.3.0'} · 100% 离线本地存储 · 模块化开源可插拔架构
+          DeskSill v{appInfo?.version || '1.4.0'}
         </div>
       </div>
+
+      <Modal
+        open={restoreModalOpen}
+        title="从 ZIP 备份恢复数据"
+        maxWidthClass="max-w-md"
+        onClose={() => {
+          if (!busy) setRestoreModalOpen(false);
+        }}
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-txt-secondary leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <span>
+              恢复会用备份包替换当前工作区里的笔记、待办、导图、插件与统计记录。系统会在替换前自动为当前工作区打一份安全备份。
+            </span>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRestoreModalOpen(false)}
+              className="wb-btn-outline text-xs py-1.5"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRestoreZip}
+              className="wb-btn-primary text-xs py-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> {busy ? '正在恢复…' : '选择备份 ZIP 并恢复'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -6,10 +7,10 @@ export const ToastContainer: React.FC = () => {
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
 
-  if (toasts.length === 0) return null;
+  if (toasts.length === 0 || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none">
+  return createPortal(
+    <div className="fixed bottom-5 right-5 z-[45] flex flex-col gap-2 pointer-events-none">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -23,6 +24,24 @@ export const ToastContainer: React.FC = () => {
             <Info className="w-4 h-4 text-primary shrink-0" />
           )}
           <span className="flex-1 leading-snug">{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              onClick={() => {
+                const action = t.action;
+                dismissToast(t.id);
+                Promise.resolve()
+                  .then(() => action?.onClick())
+                  .catch((err) => {
+                    console.error('Toast action failed:', err);
+                    useAppStore.getState().pushToast('操作执行失败，请重试', 'error');
+                  });
+              }}
+              className="px-2 py-0.5 rounded-md text-xs font-medium bg-primary-soft text-primary hover:opacity-85 shrink-0 transition"
+            >
+              {t.action.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => dismissToast(t.id)}
@@ -32,6 +51,7 @@ export const ToastContainer: React.FC = () => {
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body
   );
 };

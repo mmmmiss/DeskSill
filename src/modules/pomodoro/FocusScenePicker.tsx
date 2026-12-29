@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FolderDown,
   Image as ImageIcon,
@@ -9,6 +10,8 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { Modal } from '../../components/common/Modal';
+import { WbSwitch } from '../../components/common/WbSwitch';
 import { useAppStore } from '../../store/useAppStore';
 import type {
   CustomWallpaper,
@@ -96,6 +99,7 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<CustomWallpaper | null>(null);
   const dimTimerRef = useRef<number | null>(null);
   const pendingDimRef = useRef<number | null>(null);
 
@@ -206,8 +210,15 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
     }
   };
 
-  const handleDeleteWallpaper = async (wp: CustomWallpaper, e: React.MouseEvent) => {
+  const handleDeleteWallpaper = (wp: CustomWallpaper, e: React.MouseEvent) => {
     e.stopPropagation();
+    setDeleteTarget(wp);
+  };
+
+  const confirmDeleteWallpaper = async () => {
+    if (!deleteTarget) return;
+    const wp = deleteTarget;
+    setDeleteTarget(null);
     await window.workbenchAPI.wallpapers.remove(wp.filename);
     await refreshMediaAssets();
     if (fsCfg.sceneId === wp.id) {
@@ -216,9 +227,9 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
     pushToast('已移除自定义壁纸', 'info');
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/45 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/45 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -231,9 +242,6 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
             <h3 className="text-base font-semibold flex items-center gap-2 text-white">
               <Sparkles className="w-4 h-4 text-sky-300" /> 窗景场景与外观设置
             </h3>
-            <p className="text-xs text-white/60 mt-0.5">
-              6 款 4K 静谧书房（含氛围微粒）+ 4 款真 4K 30fps 实拍动态壁纸 · 与全屏纯净专注零重载无缝切换
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -262,7 +270,7 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
           {/* Group A: 6 Static 4K Study Room Scenes */}
           <section>
             <div className="flex items-center gap-1.5 text-xs font-medium text-white/80 mb-2.5">
-              <ImageIcon className="w-3.5 h-3.5 text-sky-300" /> 静谧书房（6 款 4K 超清窗景 · 含氛围微粒）
+              <ImageIcon className="w-3.5 h-3.5 text-sky-300" /> 静谧书房 · 4K 窗景
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {STATIC_STUDY_SCENES.map((scene) => {
@@ -281,6 +289,8 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
                     <img
                       src={scene.posterUrl}
                       alt={scene.name}
+                      loading="lazy"
+                      decoding="async"
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent p-2 flex flex-col justify-between">
@@ -310,7 +320,7 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
           {/* Group B: 4 Live Ambient 4K 30fps Seamless Videos */}
           <section>
             <div className="flex items-center gap-1.5 text-xs font-medium text-white/80 mb-2.5">
-              <Video className="w-3.5 h-3.5 text-emerald-300" /> 实拍动态（4 款真 4K 30fps 无缝循环 · 悬停预览）
+              <Video className="w-3.5 h-3.5 text-emerald-300" /> 实拍动态 · 4K 循环
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {LIVE_AMBIENT_SCENES.map((scene) => {
@@ -332,6 +342,8 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
                     <img
                       src={scene.posterUrl}
                       alt={scene.name}
+                      loading="lazy"
+                      decoding="async"
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                     {hovering && scene.videoUrl && (
@@ -369,18 +381,19 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
           <section className="pt-4 border-t border-white/10">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <span className="text-xs font-medium text-white/80">
-                自定义导入（支持 Wallpaper Engine / 本地 MP4·WebM·GIF·高清图）
+                自定义导入 · MP4 / WebM / GIF / 高清图
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[11px] text-white/70 cursor-pointer mr-1">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2 text-[11px] text-white/75 mr-1">
+                  <span>视频优先自带原声</span>
+                  <WbSwitch
+                    variant="glass"
+                    size="sm"
                     checked={fsCfg.useCustomVideoAudio !== false}
-                    onChange={(e) => patchFocus({ useCustomVideoAudio: e.target.checked })}
-                    className="accent-sky-400"
+                    onChange={(checked) => patchFocus({ useCustomVideoAudio: checked })}
+                    ariaLabel="视频优先自带原声"
                   />
-                  视频优先自带原声
-                </label>
+                </div>
                 <button
                   type="button"
                   disabled={importing}
@@ -402,7 +415,7 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
 
             {wallpapers.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/[0.18] py-4 px-3 text-center text-xs text-white/50">
-                暂无自定义壁纸 — 可导入 Wallpaper Engine 创意工坊视频或个人收藏高清风景图
+                暂无自定义壁纸
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -439,7 +452,13 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
                           />
                         )
                       ) : (
-                        <img src={wp.url} alt={wp.name} className="w-full h-full object-cover" />
+                        <img
+                          src={wp.url}
+                          alt={wp.name}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent p-2 flex flex-col justify-between">
                         <div className="flex items-center justify-between">
@@ -509,42 +528,46 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
             <div className="space-y-2">
               <div className="font-medium text-white/85 mb-1">全屏显示与退出</div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center justify-between gap-2 text-white/75">
+                  <span>开始专注自动全屏</span>
+                  <WbSwitch
+                    variant="glass"
+                    size="sm"
                     checked={fsCfg.autoEnterOnFocus}
-                    onChange={(e) => patchFocus({ autoEnterOnFocus: e.target.checked })}
-                    className="accent-sky-400"
+                    onChange={(checked) => patchFocus({ autoEnterOnFocus: checked })}
+                    ariaLabel="开始专注自动全屏"
                   />
-                  开始专注自动全屏
-                </label>
-                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                  <input
-                    type="checkbox"
+                </div>
+                <div className="flex items-center justify-between gap-2 text-white/75">
+                  <span>显示可选系统时间</span>
+                  <WbSwitch
+                    variant="glass"
+                    size="sm"
                     checked={fsCfg.showClock}
-                    onChange={(e) => patchFocus({ showClock: e.target.checked })}
-                    className="accent-sky-400"
+                    onChange={(checked) => patchFocus({ showClock: checked })}
+                    ariaLabel="显示可选系统时间"
                   />
-                  显示可选系统时间
-                </label>
-                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                  <input
-                    type="checkbox"
+                </div>
+                <div className="flex items-center justify-between gap-2 text-white/75">
+                  <span>显示倒计时与进度条</span>
+                  <WbSwitch
+                    variant="glass"
+                    size="sm"
                     checked={fsCfg.showCountdown}
-                    onChange={(e) => patchFocus({ showCountdown: e.target.checked })}
-                    className="accent-sky-400"
+                    onChange={(checked) => patchFocus({ showCountdown: checked })}
+                    ariaLabel="显示倒计时与进度条"
                   />
-                  显示倒计时与进度条
-                </label>
-                <label className="flex items-center gap-2 text-white/75 cursor-pointer">
-                  <input
-                    type="checkbox"
+                </div>
+                <div className="flex items-center justify-between gap-2 text-white/75">
+                  <span>显示专注主题</span>
+                  <WbSwitch
+                    variant="glass"
+                    size="sm"
                     checked={fsCfg.showTopic}
-                    onChange={(e) => patchFocus({ showTopic: e.target.checked })}
-                    className="accent-sky-400"
+                    onChange={(checked) => patchFocus({ showTopic: checked })}
+                    ariaLabel="显示专注主题"
                   />
-                  显示专注主题
-                </label>
+                </div>
               </div>
 
               <div className="pt-1.5">
@@ -576,6 +599,36 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
           </section>
         </div>
       </div>
-    </div>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="删除自定义壁纸"
+        maxWidthClass="max-w-sm"
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <div className="text-xs text-txt-secondary leading-relaxed">
+            确认从工作区删除自定义壁纸「{deleteTarget?.name}」吗？
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              className="wb-btn-outline text-xs"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteWallpaper}
+              className="wb-btn-danger text-xs"
+            >
+              确认删除
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>,
+    document.body
   );
 };

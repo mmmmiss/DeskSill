@@ -15,6 +15,7 @@ export const GITHUB_RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GI
 
 export const UPDATE_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const SHA256_RE = /^[a-fA-F0-9]{64}$/;
 
 export const MIRROR_PREFIXES = [
   'https://gh-proxy.com/',

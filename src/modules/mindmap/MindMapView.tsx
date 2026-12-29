@@ -11,6 +11,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
+import { WbSelect, type WbSelectOption } from '../../components/common/WbSelect';
 import { copyTextSafe } from '../../core/clipboard';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
@@ -31,8 +32,15 @@ import {
 } from './markdownBridge';
 import { MindMapCanvas } from './MindMapCanvas';
 
+function ensureChildren(node: MindMapNode): MindMapNode {
+  return {
+    ...node,
+    children: Array.isArray(node.children) ? node.children.map(ensureChildren) : [],
+  };
+}
+
 function cloneTree(node: MindMapNode): MindMapNode {
-  return JSON.parse(JSON.stringify(node)) as MindMapNode;
+  return ensureChildren(JSON.parse(JSON.stringify(node)) as MindMapNode);
 }
 
 function uid(): string {
@@ -64,11 +72,13 @@ function containsId(node: MindMapNode, targetId: string): boolean {
 }
 
 export const MindMapView: React.FC = () => {
+  const pendingNavigation = useAppStore((s) => s.pendingNavigation);
   const consumePendingNavigation = useAppStore((s) => s.consumePendingNavigation);
   const effectiveTheme = useAppStore((s) => s.effectiveTheme);
   const pushToast = useAppStore((s) => s.pushToast);
   const diagramsVersion = useDataStore((s) => s.diagramsVersion);
   const bumpDiagrams = useDataStore((s) => s.bumpDiagrams);
+  const bumpNotes = useDataStore((s) => s.bumpNotes);
 
   const [list, setList] = useState<DiagramMeta[]>([]);
   const [doc, setDoc] = useState<MindMapDocument | null>(null);
@@ -79,24 +89,40 @@ export const MindMapView: React.FC = () => {
   const [redoStack, setRedoStack] = useState<MindMapNode[]>([]);
   const lastLayoutRef = useRef<ComputedMindMapLayout | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveDocRef = useRef<MindMapDocument | null>(null);
+  const docRef = useRef<MindMapDocument | null>(null);
+  const openSeqRef = useRef(0);
   const activeDocIdRef = useRef<string | null>(null);
   const deletedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    docRef.current = doc;
     activeDocIdRef.current = doc?.id ?? null;
   }, [doc]);
 
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-    };
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveDocRef.current;
+    pendingSaveDocRef.current = null;
+    if (pending && !deletedIdsRef.current.has(pending.id)) {
+      window.workbenchAPI.diagrams.saveMindMap(pending).catch(() => {});
+    }
   }, []);
+
+  useEffect(() => {
+    window.addEventListener('beforeunload', flushPendingSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingSave);
+      flushPendingSave();
+    };
+  }, [flushPendingSave]);
 
   const [mdModalOpen, setMdModalOpen] = useState(false);
   const [mdDraft, setMdDraft] = useState('');
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const loadList = useCallback(async () => {
     const items = await window.workbenchAPI.diagrams.list('mindmap');
@@ -104,23 +130,28 @@ export const MindMapView: React.FC = () => {
     return items;
   }, []);
 
-  const openDoc = useCallback(async (id: string) => {
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    try {
-      const d = await window.workbenchAPI.diagrams.getMindMap(id);
-      deletedIdsRef.current.delete(d.id);
-      activeDocIdRef.current = d.id;
-      setDoc(d);
-      setSelectedId(d.root.id);
-      setUndoStack([]);
-      setRedoStack([]);
-    } catch (err) {
-      pushToast(`无法打开导图：${err instanceof Error ? err.message : String(err)}`, 'error');
-    }
-  }, [pushToast]);
+  const openDoc = useCallback(
+    async (id: string) => {
+      flushPendingSave();
+      const seq = ++openSeqRef.current;
+      try {
+        const raw = await window.workbenchAPI.diagrams.getMindMap(id);
+        if (seq !== openSeqRef.current) return;
+        const d = { ...raw, root: ensureChildren(raw.root) };
+        deletedIdsRef.current.delete(d.id);
+        activeDocIdRef.current = d.id;
+        docRef.current = d;
+        setDoc(d);
+        setSelectedId(d.root.id);
+        setUndoStack([]);
+        setRedoStack([]);
+      } catch (err) {
+        if (seq !== openSeqRef.current) return;
+        pushToast(`无法打开导图：${err instanceof Error ? err.message : String(err)}`, 'error');
+      }
+    },
+    [flushPendingSave, pushToast]
+  );
 
   useEffect(() => {
     loadList().then((items) => {
@@ -129,61 +160,83 @@ export const MindMapView: React.FC = () => {
         openDoc(nav.diagramId);
         return;
       }
-      if (!doc && items.length > 0) openDoc(items[0].id);
+      if (!docRef.current && items.length > 0) openDoc(items[0].id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diagramsVersion]);
 
+  useEffect(() => {
+    if (pendingNavigation?.module !== 'mindmap') return;
+    const nav = consumePendingNavigation();
+    if (nav?.diagramId) {
+      openDoc(nav.diagramId);
+    }
+  }, [pendingNavigation, consumePendingNavigation, openDoc]);
+
   const scheduleSave = (nextDoc: MindMapDocument) => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    pendingSaveDocRef.current = nextDoc;
     const targetId = nextDoc.id;
     saveTimerRef.current = window.setTimeout(async () => {
       saveTimerRef.current = null;
+      pendingSaveDocRef.current = null;
       if (deletedIdsRef.current.has(targetId) || activeDocIdRef.current !== targetId) {
         return;
       }
       try {
         await window.workbenchAPI.diagrams.saveMindMap(nextDoc);
-        loadList();
+        loadList().catch(() => {});
       } catch (err) {
         pushToast(`保存导图失败：${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     }, 350);
   };
 
-  const commitRootChange = (updater: (draft: MindMapNode) => void) => {
-    if (!doc) return;
-    const prevSnapshot = cloneTree(doc.root);
-    const nextRoot = cloneTree(doc.root);
-    updater(nextRoot);
+  const commitRootChange = (updater: (draft: MindMapNode) => boolean | void) => {
+    const curDoc = docRef.current;
+    if (!curDoc) return;
+    const prevSnapshot = cloneTree(curDoc.root);
+    const nextRoot = cloneTree(curDoc.root);
+    const changed = updater(nextRoot);
+    if (changed === false || JSON.stringify(prevSnapshot) === JSON.stringify(nextRoot)) {
+      return;
+    }
     setUndoStack((s) => [...s.slice(-39), prevSnapshot]);
     setRedoStack([]);
-    const nextDoc = { ...doc, root: nextRoot, updatedAt: new Date().toISOString() };
+    const nextDoc = { ...curDoc, root: nextRoot, updatedAt: new Date().toISOString() };
+    docRef.current = nextDoc;
     setDoc(nextDoc);
     scheduleSave(nextDoc);
   };
 
   const handleUndo = () => {
-    if (!doc || undoStack.length === 0) return;
-    const prev = undoStack[undoStack.length - 1];
+    const curDoc = docRef.current;
+    if (!curDoc || undoStack.length === 0) return;
+    const prev = ensureChildren(undoStack[undoStack.length - 1]);
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((s) => [...s, cloneTree(doc.root)]);
-    const nextDoc = { ...doc, root: prev };
+    setRedoStack((s) => [...s, cloneTree(curDoc.root)]);
+    const nextDoc = { ...curDoc, root: prev, updatedAt: new Date().toISOString() };
+    docRef.current = nextDoc;
     setDoc(nextDoc);
+    setSelectedId((cur) => (cur && findNode(prev, cur) ? cur : prev.id));
     scheduleSave(nextDoc);
   };
 
   const handleRedo = () => {
-    if (!doc || redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1];
+    const curDoc = docRef.current;
+    if (!curDoc || redoStack.length === 0) return;
+    const next = ensureChildren(redoStack[redoStack.length - 1]);
     setRedoStack((s) => s.slice(0, -1));
-    setUndoStack((s) => [...s, cloneTree(doc.root)]);
-    const nextDoc = { ...doc, root: next };
+    setUndoStack((s) => [...s, cloneTree(curDoc.root)]);
+    const nextDoc = { ...curDoc, root: next, updatedAt: new Date().toISOString() };
+    docRef.current = nextDoc;
     setDoc(nextDoc);
+    setSelectedId((cur) => (cur && findNode(next, cur) ? cur : next.id));
     scheduleSave(nextDoc);
   };
 
   const handleCreateNew = async () => {
+    flushPendingSave();
     const id = `mm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const now = new Date().toISOString();
     const newDoc: MindMapDocument = {
@@ -205,80 +258,98 @@ export const MindMapView: React.FC = () => {
         ],
       },
     };
-    const saved = await window.workbenchAPI.diagrams.saveMindMap(newDoc);
-    await loadList();
-    setDoc(saved);
-    setSelectedId(saved.root.id);
-    setUndoStack([]);
-    setRedoStack([]);
-    bumpDiagrams();
+    try {
+      const saved = await window.workbenchAPI.diagrams.saveMindMap(newDoc);
+      await loadList();
+      docRef.current = saved;
+      activeDocIdRef.current = saved.id;
+      setDoc(saved);
+      setSelectedId(saved.root.id);
+      setUndoStack([]);
+      setRedoStack([]);
+      bumpDiagrams();
+    } catch (err) {
+      pushToast(`创建导图失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
   };
 
   const handleAddChild = (parentId: string) => {
     const newId = uid();
+    let added = false;
     commitRootChange((draft) => {
       const parent = findNode(draft, parentId);
-      if (parent) {
-        parent.collapsed = false;
-        parent.children.push({ id: newId, text: '新子主题', children: [] });
-      }
+      if (!parent) return false;
+      parent.collapsed = false;
+      parent.children.push({ id: newId, text: '新子主题', children: [] });
+      added = true;
     });
-    setSelectedId(newId);
-    setEditReq({ id: newId, seq: Date.now() });
+    if (added) {
+      setSelectedId(newId);
+      setEditReq({ id: newId, seq: Date.now() });
+    }
   };
 
   const handleAddSibling = (nodeId: string) => {
-    if (!doc) return;
-    if (nodeId === doc.root.id) {
+    const curDoc = docRef.current;
+    if (!curDoc) return;
+    if (nodeId === curDoc.root.id) {
       handleAddChild(nodeId);
       return;
     }
     const newId = uid();
+    let added = false;
     commitRootChange((draft) => {
       const info = findParent(draft, nodeId);
-      if (info) {
-        info.parent.children.splice(info.index + 1, 0, { id: newId, text: '新同级主题', children: [] });
-      }
+      if (!info) return false;
+      info.parent.children.splice(info.index + 1, 0, { id: newId, text: '新同级主题', children: [] });
+      added = true;
     });
-    setSelectedId(newId);
-    setEditReq({ id: newId, seq: Date.now() });
+    if (added) {
+      setSelectedId(newId);
+      setEditReq({ id: newId, seq: Date.now() });
+    }
   };
 
   const handleDeleteNode = (nodeId: string) => {
-    if (!doc || nodeId === doc.root.id) return;
-    let nextSel = doc.root.id;
+    const curDoc = docRef.current;
+    if (!curDoc || nodeId === curDoc.root.id) return;
+    let nextSel = curDoc.root.id;
+    let removed = false;
     commitRootChange((draft) => {
       const info = findParent(draft, nodeId);
-      if (info) {
-        info.parent.children.splice(info.index, 1);
-        nextSel = info.parent.id;
-      }
+      if (!info) return false;
+      info.parent.children.splice(info.index, 1);
+      nextSel = info.parent.id;
+      removed = true;
     });
-    setSelectedId(nextSel);
+    if (removed) setSelectedId(nextSel);
   };
 
   const handleRenameNode = (nodeId: string, text: string) => {
     commitRootChange((draft) => {
       const n = findNode(draft, nodeId);
-      if (n) n.text = text;
+      if (!n || n.text === text) return false;
+      n.text = text;
     });
   };
 
   const handleToggleCollapse = (nodeId: string) => {
     commitRootChange((draft) => {
       const n = findNode(draft, nodeId);
-      if (n) n.collapsed = !n.collapsed;
+      if (!n) return false;
+      n.collapsed = !n.collapsed;
     });
   };
 
   const handleReparent = (draggedId: string, targetParentId: string) => {
-    if (!doc || draggedId === doc.root.id || draggedId === targetParentId) return;
+    const curDoc = docRef.current;
+    if (!curDoc || draggedId === curDoc.root.id || draggedId === targetParentId) return;
     commitRootChange((draft) => {
       const dragged = findNode(draft, draggedId);
-      if (!dragged || containsId(dragged, targetParentId)) return;
+      if (!dragged || containsId(dragged, targetParentId)) return false;
       const info = findParent(draft, draggedId);
       const target = findNode(draft, targetParentId);
-      if (!info || !target) return;
+      if (!info || !target) return false;
       info.parent.children.splice(info.index, 1);
       target.collapsed = false;
       target.children.push(dragged);
@@ -293,13 +364,17 @@ export const MindMapView: React.FC = () => {
 
   const handleDeleteDoc = async () => {
     if (!doc) return;
-    const targetId = doc.id;
+    const targetDoc = doc;
+    const targetId = targetDoc.id;
+    setDeleteConfirmOpen(false);
     deletedIdsRef.current.add(targetId);
+    pendingSaveDocRef.current = null;
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
     activeDocIdRef.current = null;
+    docRef.current = null;
     setDoc(null);
     try {
       await window.workbenchAPI.diagrams.remove('mindmap', targetId);
@@ -308,9 +383,17 @@ export const MindMapView: React.FC = () => {
       if (next.length > 0) openDoc(next[0].id);
       bumpDiagrams();
     } catch (err) {
+      deletedIdsRef.current.delete(targetId);
+      docRef.current = targetDoc;
+      activeDocIdRef.current = targetId;
+      setDoc(targetDoc);
       pushToast(`删除导图失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     }
   };
+
+  const handleLayoutReady = useCallback((l: ComputedMindMapLayout) => {
+    lastLayoutRef.current = l;
+  }, []);
 
   return (
     <div className="h-full flex overflow-hidden">
@@ -357,10 +440,10 @@ export const MindMapView: React.FC = () => {
             />
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={handleUndo} disabled={undoStack.length === 0} className="wb-btn-outline p-1.5" title="撤回 (Ctrl+Z)">
+              <button type="button" onClick={handleUndo} disabled={undoStack.length === 0} className="wb-btn-outline p-1.5" title="撤回">
                 <Undo2 className="w-3.5 h-3.5" />
               </button>
-              <button type="button" onClick={handleRedo} disabled={redoStack.length === 0} className="wb-btn-outline p-1.5" title="重做 (Ctrl+Y)">
+              <button type="button" onClick={handleRedo} disabled={redoStack.length === 0} className="wb-btn-outline p-1.5" title="重做">
                 <Redo2 className="w-3.5 h-3.5" />
               </button>
               <button
@@ -371,33 +454,39 @@ export const MindMapView: React.FC = () => {
               >
                 <GitFork className="w-3.5 h-3.5" /> +子主题
               </button>
-              <select
+              <WbSelect
                 value={doc.layout}
-                onChange={(e) => {
-                  const next = { ...doc, layout: e.target.value as MindMapLayout };
+                onChange={(val) => {
+                  const next = { ...doc, layout: val as MindMapLayout };
                   setDoc(next);
                   scheduleSave(next);
                 }}
-                className="wb-input py-1 px-2 text-xs w-auto"
-              >
-                <option value="mindmap">双向导图</option>
-                <option value="logic">向右逻辑图</option>
-                <option value="org">组织架构图</option>
-              </select>
-              <select
+                options={[
+                  { value: 'mindmap', label: '双向导图' },
+                  { value: 'logic', label: '向右逻辑图' },
+                  { value: 'org', label: '组织架构图' },
+                ]}
+                minPanelWidth={128}
+                className="w-[106px]"
+              />
+              <WbSelect
                 value={doc.theme}
-                onChange={(e) => {
-                  const next = { ...doc, theme: e.target.value as MindMapTheme };
+                onChange={(val) => {
+                  const next = { ...doc, theme: val as MindMapTheme };
                   setDoc(next);
                   scheduleSave(next);
                 }}
-                className="wb-input py-1 px-2 text-xs w-auto"
-              >
-                <option value="indigo">靛蓝主题</option>
-                <option value="emerald">翡翠主题</option>
-                <option value="amber">琥珀主题</option>
-                <option value="slate">极简石板</option>
-              </select>
+                options={
+                  [
+                    { value: 'indigo', label: '靛蓝主题', dotClass: 'bg-indigo-500' },
+                    { value: 'emerald', label: '翡翠主题', dotClass: 'bg-emerald-500' },
+                    { value: 'amber', label: '琥珀主题', dotClass: 'bg-amber-500' },
+                    { value: 'slate', label: '极简石板', dotClass: 'bg-slate-400' },
+                  ] as WbSelectOption[]
+                }
+                minPanelWidth={128}
+                className="w-[114px]"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -425,8 +514,12 @@ export const MindMapView: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   if (lastLayoutRef.current) {
-                    await downloadMindMapPng(lastLayoutRef.current, `${doc.title}.png`, effectiveTheme === 'dark');
-                    pushToast('已导出高清 PNG 图片', 'success');
+                    try {
+                      await downloadMindMapPng(lastLayoutRef.current, `${doc.title}.png`, effectiveTheme === 'dark');
+                      pushToast('已导出高清 PNG 图片', 'success');
+                    } catch (err) {
+                      pushToast(`导出 PNG 失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+                    }
                   }
                 }}
                 className="wb-btn-outline py-1 px-2 text-xs"
@@ -436,17 +529,19 @@ export const MindMapView: React.FC = () => {
               <button type="button" onClick={handleCopyRef} className="wb-btn-outline py-1 px-2 text-xs" title="复制双链插入笔记">
                 <Copy className="w-3.5 h-3.5" /> 引用
               </button>
-              <button type="button" onClick={handleDeleteDoc} className="wb-btn-outline p-1.5 text-txt-muted hover:text-danger" title="删除导图">
+              <button type="button" onClick={() => setDeleteConfirmOpen(true)} className="wb-btn-outline p-1.5 text-txt-muted hover:text-danger" title="删除导图">
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
           <MindMapCanvas
+            docId={doc.id}
             root={doc.root}
             layout={doc.layout}
             theme={doc.theme}
             selectedId={selectedId}
+            shortcutsDisabled={mdModalOpen || deleteConfirmOpen}
             onSelect={setSelectedId}
             onAddChild={handleAddChild}
             onAddSibling={handleAddSibling}
@@ -456,9 +551,7 @@ export const MindMapView: React.FC = () => {
             onReparent={handleReparent}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            onLayoutReady={(l) => {
-              lastLayoutRef.current = l;
-            }}
+            onLayoutReady={handleLayoutReady}
             editingRequestId={editReq}
           />
         </div>
@@ -474,7 +567,6 @@ export const MindMapView: React.FC = () => {
       <Modal
         open={mdModalOpen}
         title="Markdown 大纲 ↔ 思维导图"
-        subtitle="可直接复制生成的 Markdown 大纲，或粘贴新大纲一键覆盖重构导图"
         maxWidthClass="max-w-xl"
         onClose={() => setMdModalOpen(false)}
       >
@@ -501,13 +593,18 @@ export const MindMapView: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   if (!doc) return;
-                  await window.workbenchAPI.notes.create({
-                    title: `${doc.title}（导图笔记）`,
-                    folder: '学习笔记',
-                    tags: ['导图转换'],
-                    content: `${mdDraft}\n\n> 来源导图：[[mindmap:${doc.id}|${doc.title}]]\n`,
-                  });
-                  pushToast('已生成对应知识笔记！', 'success');
+                  try {
+                    await window.workbenchAPI.notes.create({
+                      title: `${doc.title}（导图笔记）`,
+                      folder: '学习笔记',
+                      tags: ['导图转换'],
+                      content: `${mdDraft}\n\n> 来源导图：[[mindmap:${doc.id}|${doc.title}]]\n`,
+                    });
+                    bumpNotes();
+                    pushToast('已生成对应知识笔记', 'success');
+                  } catch (err) {
+                    pushToast(`转为笔记失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+                  }
                 }}
                 className="wb-btn-outline text-xs"
               >
@@ -522,6 +619,7 @@ export const MindMapView: React.FC = () => {
                     draft.text = newRoot.text;
                     draft.children = newRoot.children;
                   });
+                  setSelectedId(doc.root.id);
                   setMdModalOpen(false);
                   pushToast('已从 Markdown 更新思维导图', 'success');
                 }}
@@ -530,6 +628,31 @@ export const MindMapView: React.FC = () => {
                 应用到当前导图
               </button>
             </div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={deleteConfirmOpen}
+        title="删除思维导图"
+        maxWidthClass="max-w-sm"
+        onClose={() => setDeleteConfirmOpen(false)}
+      >
+        <div className="space-y-4">
+          <div className="text-xs text-txt-secondary leading-relaxed">
+            确认永久删除思维导图「{doc?.title}」吗？删除后无法恢复。
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(false)}
+              className="wb-btn-outline text-xs"
+            >
+              取消
+            </button>
+            <button type="button" onClick={handleDeleteDoc} className="wb-btn-danger text-xs">
+              确认删除
+            </button>
           </div>
         </div>
       </Modal>

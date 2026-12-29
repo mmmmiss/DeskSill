@@ -1,7 +1,8 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { getDb } from './db/database';
+import { closeDatabase, getDb, initDatabase } from './db/database';
 import { parseMarkdownFile } from './utils/markdownMeta';
 import { seedWorkspaceIfEmpty } from './utils/seedData';
 
@@ -26,12 +27,96 @@ export function normalizeRelPath(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\/+/, '');
 }
 
-export function resolveSafeSubPath(baseDir: string, relPath: string): string {
+function pathExistsOrSymlink(p: string): boolean {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isSubPathContained(base: string, target: string, requireChild: boolean): boolean {
+  const isWin = process.platform === 'win32';
+  const cmpBase = isWin ? base.toLowerCase() : base;
+  const cmpTarget = isWin ? target.toLowerCase() : target;
+  const baseWithSep = cmpBase.endsWith(path.sep) ? cmpBase : cmpBase + path.sep;
+  if (cmpTarget === cmpBase) {
+    return !requireChild;
+  }
+  return cmpTarget.startsWith(baseWithSep);
+}
+
+export function resolveSafeSubPath(
+  baseDir: string,
+  relPath: string,
+  options?: { requireChild?: boolean }
+): string {
+  const requireChild = Boolean(options?.requireChild);
   const normalizedBase = path.resolve(baseDir);
   const resolved = path.resolve(normalizedBase, relPath);
-  if (resolved !== normalizedBase && !resolved.startsWith(normalizedBase + path.sep)) {
+  if (!isSubPathContained(normalizedBase, resolved, requireChild)) {
     throw new Error(`Unsafe path detected: ${relPath}`);
   }
+
+  if (fs.existsSync(normalizedBase)) {
+    let realBase: string;
+    try {
+      realBase = fs.realpathSync(normalizedBase);
+    } catch {
+      realBase = normalizedBase;
+    }
+
+    let probe = resolved;
+    const trailingSegments: string[] = [];
+    while (!pathExistsOrSymlink(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      trailingSegments.unshift(path.basename(probe));
+      probe = parent;
+    }
+
+    let realTarget: string;
+    if (pathExistsOrSymlink(probe)) {
+      try {
+        const realAncestor = fs.realpathSync(probe);
+        realTarget =
+          trailingSegments.length > 0
+            ? path.resolve(realAncestor, ...trailingSegments)
+            : realAncestor;
+      } catch {
+        // Handle dangling symlink explicitly so it cannot escape baseDir
+        try {
+          const lst = fs.lstatSync(probe);
+          if (lst.isSymbolicLink()) {
+            const linkTarget = fs.readlinkSync(probe);
+            let parentReal = path.dirname(probe);
+            try {
+              parentReal = fs.realpathSync(parentReal);
+            } catch {
+              // fallback to lexical parent
+            }
+            const resolvedLink = path.resolve(parentReal, linkTarget);
+            realTarget =
+              trailingSegments.length > 0
+                ? path.resolve(resolvedLink, ...trailingSegments)
+                : resolvedLink;
+          } else {
+            realTarget = resolved;
+          }
+        } catch {
+          realTarget = resolved;
+        }
+      }
+    } else {
+      realTarget = resolved;
+    }
+
+    if (!isSubPathContained(realBase, realTarget, requireChild)) {
+      throw new Error(`Unsafe symlink path detected: ${relPath}`);
+    }
+  }
+
   return resolved;
 }
 
@@ -90,36 +175,44 @@ export function reindexWorkspace(workspacePath: string): { notes: number; diagra
   const mmFiles = walkFiles(mindmapsRoot, ['.mindmap.json']);
   const fcFiles = walkFiles(flowchartsRoot, ['.flowchart.json']);
 
+  let indexedNotes = 0;
+  let indexedDiagrams = 0;
+
   db.transaction(() => {
     db.run('DELETE FROM notes_index');
     for (const full of mdFiles) {
-      const rel = normalizeRelPath(path.relative(notesRoot, full));
-      const stat = fs.statSync(full);
-      const raw = fs.readFileSync(full, 'utf-8');
-      const baseTitle = path.basename(full, '.md');
-      const parsed = parseMarkdownFile(raw, baseTitle);
-      const folder = normalizeRelPath(path.dirname(rel));
-      const safeFolder = folder === '.' ? '' : folder;
-      const createdAt = parsed.createdAt || stat.birthtime.toISOString();
-      const updatedAt = parsed.updatedAt || stat.mtime.toISOString();
+      try {
+        const rel = normalizeRelPath(path.relative(notesRoot, full));
+        const stat = fs.statSync(full);
+        const raw = fs.readFileSync(full, 'utf-8');
+        const baseTitle = path.basename(full, '.md');
+        const parsed = parseMarkdownFile(raw, baseTitle);
+        const folder = normalizeRelPath(path.dirname(rel));
+        const safeFolder = folder === '.' ? '' : folder;
+        const createdAt = parsed.createdAt || stat.birthtime.toISOString();
+        const updatedAt = parsed.updatedAt || stat.mtime.toISOString();
 
-      db.run(
-        `INSERT OR REPLACE INTO notes_index
-         (path, title, folder, tags_json, pinned, excerpt, word_count, links_json, updated_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          rel,
-          parsed.title,
-          safeFolder,
-          JSON.stringify(parsed.tags),
-          parsed.pinned ? 1 : 0,
-          parsed.excerpt,
-          parsed.wordCount,
-          JSON.stringify(parsed.links),
-          updatedAt,
-          createdAt,
-        ]
-      );
+        db.run(
+          `INSERT OR REPLACE INTO notes_index
+           (path, title, folder, tags_json, pinned, excerpt, word_count, links_json, updated_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            rel,
+            parsed.title,
+            safeFolder,
+            JSON.stringify(parsed.tags),
+            parsed.pinned ? 1 : 0,
+            parsed.excerpt,
+            parsed.wordCount,
+            JSON.stringify(parsed.links),
+            updatedAt,
+            createdAt,
+          ]
+        );
+        indexedNotes++;
+      } catch (err) {
+        console.warn('[workspace] Failed to index note file, skipping:', full, err);
+      }
     }
 
     db.run('DELETE FROM diagrams_index');
@@ -143,6 +236,7 @@ export function reindexWorkspace(workspacePath: string): { notes: number; diagra
             String(raw.createdAt || stat.birthtime.toISOString()),
           ]
         );
+        indexedDiagrams++;
       } catch {
         // skip corrupted json
       }
@@ -169,13 +263,14 @@ export function reindexWorkspace(workspacePath: string): { notes: number; diagra
             String(raw.createdAt || stat.birthtime.toISOString()),
           ]
         );
+        indexedDiagrams++;
       } catch {
         // skip corrupted json
       }
     }
   });
 
-  return { notes: mdFiles.length, diagrams: mmFiles.length + fcFiles.length };
+  return { notes: indexedNotes, diagrams: indexedDiagrams };
 }
 
 export function initializeWorkspaceData(workspacePath: string): void {
@@ -197,7 +292,7 @@ export async function exportWorkspaceZip(
     if (!fs.existsSync(absDir)) return;
     const entries = fs.readdirSync(absDir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name.endsWith('.tmp')) continue;
+      if (entry.name.endsWith('.tmp') || entry.name.startsWith('.workbench-restore-tmp-')) continue;
       const full = path.join(absDir, entry.name);
       const zipPath = zipPrefix ? `${zipPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
@@ -218,4 +313,352 @@ export async function exportWorkspaceZip(
   fs.mkdirSync(path.dirname(targetZipPath), { recursive: true });
   fs.writeFileSync(targetZipPath, buf);
   return { fileCount, sizeBytes: buf.length };
+}
+
+const WORKSPACE_MANAGED_DIRS = [
+  '.workbench',
+  'notes',
+  'mindmaps',
+  'flowcharts',
+  'assets',
+  'plugins',
+  'wallpapers',
+  'sounds',
+] as const;
+
+function copyDirRecursive(srcDir: string, destDir: string): void {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(src, dst);
+    } else {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
+
+let isRestoringWorkspace = false;
+
+function formatLocalDateStamp(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+}
+
+function hasUnsafeZipPath(rawName: string): boolean {
+  const normalized = rawName.replace(/\\/g, '/');
+  if (!normalized) return false;
+  if (normalized.includes('\0') || normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) {
+    return true;
+  }
+  return normalized.split('/').some((seg) => seg === '..');
+}
+
+function assertSafeRawZipHeaders(zipBuf: Buffer): void {
+  // Locate End of Central Directory (PK\x05\x06) to avoid false-positive signature matches inside compressed payloads
+  let eocdOffset = -1;
+  const minEocd = Math.max(0, zipBuf.length - 65557);
+  for (let i = zipBuf.length - 22; i >= minEocd; i--) {
+    if (
+      zipBuf[i] === 0x50 &&
+      zipBuf[i + 1] === 0x4b &&
+      zipBuf[i + 2] === 0x05 &&
+      zipBuf[i + 3] === 0x06
+    ) {
+      const commentLen = zipBuf.readUInt16LE(i + 20);
+      if (i + 22 + commentLen === zipBuf.length) {
+        eocdOffset = i;
+        break;
+      }
+    }
+  }
+
+  let verifiedViaCentralDir = false;
+  if (eocdOffset >= 0) {
+    const cdSize = zipBuf.readUInt32LE(eocdOffset + 12);
+    const cdOffset = zipBuf.readUInt32LE(eocdOffset + 16);
+    if (
+      cdOffset !== 0xffffffff &&
+      cdSize !== 0xffffffff &&
+      cdOffset + cdSize <= zipBuf.length
+    ) {
+      let offset = cdOffset;
+      const cdEnd = cdOffset + cdSize;
+      while (offset + 46 <= cdEnd) {
+        if (
+          zipBuf[offset] !== 0x50 ||
+          zipBuf[offset + 1] !== 0x4b ||
+          zipBuf[offset + 2] !== 0x01 ||
+          zipBuf[offset + 3] !== 0x02
+        ) {
+          break;
+        }
+        verifiedViaCentralDir = true;
+        const nameLen = zipBuf.readUInt16LE(offset + 28);
+        const extraLen = zipBuf.readUInt16LE(offset + 30);
+        const commentLen = zipBuf.readUInt16LE(offset + 32);
+        const localHeaderOffset = zipBuf.readUInt32LE(offset + 42);
+
+        if (nameLen > 0 && offset + 46 + nameLen <= cdEnd) {
+          const cdName = zipBuf
+            .subarray(offset + 46, offset + 46 + nameLen)
+            .toString('utf-8')
+            .replace(/\\/g, '/');
+          if (hasUnsafeZipPath(cdName)) {
+            throw new Error(`备份包包含非法路径：${cdName}`);
+          }
+        }
+
+        // Also validate the referenced Local File Header (PK\x03\x04)
+        if (
+          localHeaderOffset + 30 <= zipBuf.length &&
+          zipBuf[localHeaderOffset] === 0x50 &&
+          zipBuf[localHeaderOffset + 1] === 0x4b &&
+          zipBuf[localHeaderOffset + 2] === 0x03 &&
+          zipBuf[localHeaderOffset + 3] === 0x04
+        ) {
+          const lfNameLen = zipBuf.readUInt16LE(localHeaderOffset + 26);
+          if (lfNameLen > 0 && localHeaderOffset + 30 + lfNameLen <= zipBuf.length) {
+            const lfName = zipBuf
+              .subarray(localHeaderOffset + 30, localHeaderOffset + 30 + lfNameLen)
+              .toString('utf-8')
+              .replace(/\\/g, '/');
+            if (hasUnsafeZipPath(lfName)) {
+              throw new Error(`备份包包含非法路径：${lfName}`);
+            }
+          }
+        }
+
+        offset += 46 + nameLen + extraLen + commentLen;
+      }
+    }
+  }
+
+  // Fallback: walk local file headers sequentially from offset 0 (e.g., ZIP64 or non-standard EOCD)
+  if (!verifiedViaCentralDir) {
+    let pos = 0;
+    const VALID_METHODS = new Set([0, 8, 9, 12, 14]);
+    while (pos + 30 <= zipBuf.length) {
+      if (
+        zipBuf[pos] !== 0x50 ||
+        zipBuf[pos + 1] !== 0x4b ||
+        zipBuf[pos + 2] !== 0x03 ||
+        zipBuf[pos + 3] !== 0x04
+      ) {
+        break;
+      }
+      const version = zipBuf.readUInt16LE(pos + 4);
+      const flags = zipBuf.readUInt16LE(pos + 6);
+      const method = zipBuf.readUInt16LE(pos + 8);
+      const compSize = zipBuf.readUInt32LE(pos + 18);
+      const nameLen = zipBuf.readUInt16LE(pos + 26);
+      const extraLen = zipBuf.readUInt16LE(pos + 28);
+      if (version > 63 || !VALID_METHODS.has(method) || nameLen === 0 || pos + 30 + nameLen > zipBuf.length) {
+        break;
+      }
+      const rawEntryName = zipBuf
+        .subarray(pos + 30, pos + 30 + nameLen)
+        .toString('utf-8')
+        .replace(/\\/g, '/');
+      if (hasUnsafeZipPath(rawEntryName)) {
+        throw new Error(`备份包包含非法路径：${rawEntryName}`);
+      }
+      if ((flags & 0x08) !== 0 || compSize === 0xffffffff) {
+        break;
+      }
+      pos += 30 + nameLen + extraLen + compSize;
+    }
+  }
+}
+
+function makeRestoreTempDir(workspacePath: string, suffix: string): string {
+  try {
+    fs.mkdirSync(workspacePath, { recursive: true });
+    return fs.mkdtempSync(path.join(workspacePath, `.workbench-restore-tmp-${suffix}-`));
+  } catch {
+    return fs.mkdtempSync(path.join(os.tmpdir(), `desksill-restore-${suffix}-`));
+  }
+}
+
+function moveDirSafe(srcDir: string, destDir: string): void {
+  try {
+    fs.renameSync(srcDir, destDir);
+  } catch {
+    copyDirRecursive(srcDir, destDir);
+    fs.rmSync(srcDir, { recursive: true, force: true });
+  }
+}
+
+export async function restoreWorkspaceZip(
+  workspacePath: string,
+  zipFilePath: string,
+  options?: { preBackupDir?: string }
+): Promise<{
+  ok: true;
+  restoredFiles: number;
+  preBackupPath: string;
+  notes: number;
+  diagrams: number;
+}> {
+  if (isRestoringWorkspace) {
+    throw new Error('正在执行工作区恢复，请等待当前恢复完成');
+  }
+  isRestoringWorkspace = true;
+
+  try {
+    if (!fs.existsSync(zipFilePath)) {
+      throw new Error('备份文件不存在');
+    }
+    const zipBuf = fs.readFileSync(zipFilePath);
+    if (zipBuf.length < 22 || zipBuf[0] !== 0x50 || zipBuf[1] !== 0x4b) {
+      throw new Error('所选文件不是有效的 ZIP 压缩包');
+    }
+
+    // Validate Central Directory & Local File Headers before JSZip normalization
+    assertSafeRawZipHeaders(zipBuf);
+
+    const zip = await JSZip.loadAsync(zipBuf);
+    const rawNames = Object.keys(zip.files).filter((name) => {
+      const clean = name.replace(/\\/g, '/');
+      return (
+        !clean.startsWith('__MACOSX/') &&
+        !clean.endsWith('.tmp') &&
+        !clean.includes('.workbench-restore-tmp-')
+      );
+    });
+
+    // Detect optional single top-level wrapper folder (e.g., "PersonalWorkbench/")
+    let stripPrefix = '';
+    const topSegments = new Set(
+      rawNames
+        .map((n) => n.replace(/\\/g, '/').replace(/^\/+/, '').split('/')[0])
+        .filter(Boolean)
+    );
+    if (topSegments.size === 1) {
+      const onlyTop = Array.from(topSegments)[0];
+      if (!WORKSPACE_MANAGED_DIRS.includes(onlyTop as (typeof WORKSPACE_MANAGED_DIRS)[number])) {
+        stripPrefix = `${onlyTop}/`;
+      }
+    }
+
+    const normalizedEntries: Array<{ relPath: string; zipName: string }> = [];
+    let hasRecognizedMarker = false;
+    for (const zipName of rawNames) {
+      const entry = zip.files[zipName];
+      if (entry.dir) continue;
+      let rel = zipName.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (stripPrefix && rel.startsWith(stripPrefix)) {
+        rel = rel.slice(stripPrefix.length);
+      }
+      if (!rel) continue;
+      if (hasUnsafeZipPath(rel)) {
+        throw new Error(`备份包包含非法路径：${rel}`);
+      }
+      const firstSeg = rel.split('/')[0];
+      if (WORKSPACE_MANAGED_DIRS.includes(firstSeg as (typeof WORKSPACE_MANAGED_DIRS)[number])) {
+        hasRecognizedMarker = true;
+      }
+      normalizedEntries.push({ relPath: rel, zipName });
+    }
+
+    if (!hasRecognizedMarker || normalizedEntries.length === 0) {
+      throw new Error('该 ZIP 不是有效的 DeskSill 工作区备份包');
+    }
+
+    // Stage extraction inside workspace (same volume) first so entire ZIP is validated before touching live data
+    const stamp = formatLocalDateStamp();
+    const stagingDir = makeRestoreTempDir(workspacePath, 'stage');
+    const preBackupDir =
+      options?.preBackupDir ?? path.join(path.dirname(workspacePath), 'DeskSill-恢复前备份');
+    const preBackupPath = path.join(preBackupDir, `恢复前自动备份-${stamp}.zip`);
+
+    let restoredFiles = 0;
+    try {
+      for (const item of normalizedEntries) {
+        const dest = resolveSafeSubPath(stagingDir, item.relPath, { requireChild: true });
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const data = await zip.files[item.zipName].async('nodebuffer');
+        fs.writeFileSync(dest, data);
+        restoredFiles++;
+      }
+
+      // Create automatic safety backup of current workspace before swapping
+      await exportWorkspaceZip(workspacePath, preBackupPath);
+
+      // Release SQLite handle before replacing .workbench/workbench.sqlite
+      closeDatabase();
+
+      // Swap managed directories safely on same volume
+      const rollbackDir = makeRestoreTempDir(workspacePath, 'rollback');
+      let rollbackCleanupAllowed = false;
+      try {
+        for (const dirName of WORKSPACE_MANAGED_DIRS) {
+          const liveDir = path.join(workspacePath, dirName);
+          const backupLiveDir = path.join(rollbackDir, dirName);
+          if (fs.existsSync(liveDir)) {
+            moveDirSafe(liveDir, backupLiveDir);
+          }
+          const stagedSub = path.join(stagingDir, dirName);
+          if (fs.existsSync(stagedSub)) {
+            moveDirSafe(stagedSub, liveDir);
+          }
+        }
+
+        ensureWorkspaceDirs(workspacePath);
+        await initDatabase(workspacePath);
+        const indexed = reindexWorkspace(workspacePath);
+        rollbackCleanupAllowed = true;
+        return {
+          ok: true,
+          restoredFiles,
+          preBackupPath,
+          notes: indexed.notes,
+          diagrams: indexed.diagrams,
+        };
+      } catch (swapErr) {
+        // Roll back to pre-restore state on any failure; keep rollbackDir until rollback succeeds
+        try {
+          closeDatabase();
+        } catch {
+          // ignore
+        }
+        try {
+          for (const dirName of WORKSPACE_MANAGED_DIRS) {
+            const liveDir = path.join(workspacePath, dirName);
+            const backupLiveDir = path.join(rollbackDir, dirName);
+            if (fs.existsSync(liveDir)) {
+              fs.rmSync(liveDir, { recursive: true, force: true });
+            }
+            if (fs.existsSync(backupLiveDir)) {
+              moveDirSafe(backupLiveDir, liveDir);
+            }
+          }
+          ensureWorkspaceDirs(workspacePath);
+          await initDatabase(workspacePath);
+          reindexWorkspace(workspacePath);
+          rollbackCleanupAllowed = true;
+        } catch (rollbackErr) {
+          console.error('[workspace] Rollback after failed restore encountered error:', rollbackErr);
+        }
+        throw swapErr;
+      } finally {
+        if (rollbackCleanupAllowed) {
+          try {
+            fs.rmSync(rollbackDir, { recursive: true, force: true });
+          } catch {
+            // ignore rollback dir cleanup failure
+          }
+        }
+      }
+    } finally {
+      try {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+      } catch {
+        // ignore staging dir cleanup failure
+      }
+    }
+  } finally {
+    isRestoringWorkspace = false;
+  }
 }

@@ -4,10 +4,12 @@ import type { MindMapLayout, MindMapNode, MindMapTheme } from '../../types/workb
 import { computeMindMapLayout, type ComputedMindMapLayout } from './layoutEngine';
 
 interface MindMapCanvasProps {
+  docId: string;
   root: MindMapNode;
   layout: MindMapLayout;
   theme: MindMapTheme;
   selectedId: string | null;
+  shortcutsDisabled?: boolean;
   onSelect: (id: string | null) => void;
   onAddChild: (parentId: string) => void;
   onAddSibling: (nodeId: string) => void;
@@ -22,10 +24,12 @@ interface MindMapCanvasProps {
 }
 
 export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
+  docId,
   root,
   layout,
   theme,
   selectedId,
+  shortcutsDisabled = false,
   onSelect,
   onAddChild,
   onAddSibling,
@@ -72,7 +76,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
   useEffect(() => {
     fitView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root.id, layout]);
+  }, [docId, root.id, layout]);
 
   useEffect(() => {
     if (!editingRequestId) return;
@@ -84,11 +88,44 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingRequestId]);
 
+  // Non-passive wheel listener for smooth zoom without passive-listener warnings
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.09 : 0.92;
+      const rect = el.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      setZoom((prevZoom) => {
+        const nextZoom = Math.max(0.3, Math.min(2.2, prevZoom * factor));
+        const ratio = nextZoom / prevZoom;
+        setPan((p) => ({
+          x: mx - (mx - p.x) * ratio,
+          y: my - (my - p.y) * ratio,
+        }));
+        return nextZoom;
+      });
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, []);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const active = document.activeElement;
-      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+      if (shortcutsDisabled || document.querySelector('[role="dialog"]')) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable)
+      ) {
+        return;
+      }
       if (!containerRef.current?.contains(active) && active !== document.body) return;
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -127,7 +164,40 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedId, editingId, root.id, computed.nodes, onAddChild, onAddSibling, onDeleteNode, onUndo, onRedo]);
+  }, [shortcutsDisabled, selectedId, editingId, root.id, computed.nodes, onAddChild, onAddSibling, onDeleteNode, onUndo, onRedo]);
+
+  const zoomAtCenter = (factor: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    setZoom((prevZoom) => {
+      const nextZoom = Math.max(0.3, Math.min(2.2, prevZoom * factor));
+      const ratio = nextZoom / prevZoom;
+      setPan((p) => ({
+        x: cx - (cx - p.x) * ratio,
+        y: cy - (cy - p.y) * ratio,
+      }));
+      return nextZoom;
+    });
+  };
+
+  const isDescendantBox = (ancestorId: string, candidateId: string): boolean => {
+    const findIn = (node: MindMapNode, id: string): MindMapNode | null => {
+      if (node.id === id) return node;
+      for (const c of node.children || []) {
+        const res = findIn(c, id);
+        if (res) return res;
+      }
+      return null;
+    };
+    const hasId = (node: MindMapNode, id: string): boolean => {
+      if (node.id === id) return true;
+      return (node.children || []).some((c) => hasId(c, id));
+    };
+    const anc = findIn(root, ancestorId);
+    return anc ? hasId(anc, candidateId) : false;
+  };
 
   const commitEdit = () => {
     if (editingId) {
@@ -162,23 +232,6 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
       }}
       onMouseUp={() => setIsPanning(false)}
       onMouseLeave={() => setIsPanning(false)}
-      onWheel={(e) => {
-        e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.09 : 0.92;
-        const rect = containerRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        const mx = e.clientX - rect.left;
-        const my = e.clientY - rect.top;
-        setZoom((prevZoom) => {
-          const nextZoom = Math.max(0.3, Math.min(2.2, prevZoom * factor));
-          const ratio = nextZoom / prevZoom;
-          setPan((p) => ({
-            x: mx - (mx - p.x) * ratio,
-            y: my - (my - p.y) * ratio,
-          }));
-          return nextZoom;
-        });
-      }}
     >
       {/* Transformed world */}
       <div
@@ -234,7 +287,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
                 e.dataTransfer.effectAllowed = 'move';
               }}
               onDragOver={(e) => {
-                if (draggedId && draggedId !== box.id) {
+                if (draggedId && draggedId !== box.id && !isDescendantBox(draggedId, box.id)) {
                   e.preventDefault();
                   setDropTargetId(box.id);
                 }
@@ -315,15 +368,39 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
                     e.stopPropagation();
                     onToggleCollapse(box.id);
                   }}
-                  style={{
-                    [box.side === 'left' ? 'left' : 'right']: -18,
-                    borderColor: box.branchColor,
-                    color: box.branchColor,
-                  }}
-                  className="absolute top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-card border flex items-center justify-center text-[10px] font-bold hover:scale-110 transition"
+                  style={
+                    box.side === 'center'
+                      ? {
+                          bottom: -18,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          borderColor: box.branchColor,
+                          color: box.branchColor,
+                        }
+                      : {
+                          [box.side === 'left' ? 'left' : 'right']: -18,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          borderColor: box.branchColor,
+                          color: box.branchColor,
+                        }
+                  }
+                  className="absolute w-5 h-5 rounded-full bg-card border flex items-center justify-center text-[10px] font-bold hover:scale-110 transition"
                   title={box.node.collapsed ? '展开子节点' : '折叠子节点'}
                 >
-                  {box.node.collapsed ? box.hiddenChildCount : <ChevronRight className={`w-3 h-3 ${box.side === 'left' ? 'rotate-180' : ''}`} />}
+                  {box.node.collapsed ? (
+                    box.hiddenChildCount
+                  ) : (
+                    <ChevronRight
+                      className={`w-3 h-3 ${
+                        box.side === 'center'
+                          ? 'rotate-90'
+                          : box.side === 'left'
+                            ? 'rotate-180'
+                            : ''
+                      }`}
+                    />
+                  )}
                 </button>
               )}
             </div>
@@ -335,7 +412,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
       <div className="absolute bottom-4 right-4 flex items-center gap-1 p-1 rounded-xl bg-card border border-border shadow-card">
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(0.3, z - 0.12))}
+          onClick={() => zoomAtCenter(0.9)}
           className="p-1.5 rounded-lg hover:bg-hover text-txt-secondary"
           title="缩小"
         >
@@ -346,7 +423,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
         </span>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(2.2, z + 0.12))}
+          onClick={() => zoomAtCenter(1.1)}
           className="p-1.5 rounded-lg hover:bg-hover text-txt-secondary"
           title="放大"
         >

@@ -35,6 +35,7 @@ import type {
   InstalledPlugin,
   NoteMeta,
   PomodoroStats,
+  TodoGoal,
   TodoItem,
   TodoStats,
 } from '../../types/workbench';
@@ -86,6 +87,72 @@ interface PendingDragSession {
   lastSwapTime: number;
 }
 
+const DashboardPomodoroStatusBadge: React.FC = React.memo(() => {
+  const pomoStatus = usePomodoroStore((s) => s.status);
+  return (
+    <span className="wb-badge bg-elevated border border-border text-txt-secondary shrink-0">
+      {pomoStatus === 'running' ? '进行中' : pomoStatus === 'paused' ? '已暂停' : '空闲'}
+    </span>
+  );
+});
+
+const DashboardPomodoroCard: React.FC<{
+  onOpenFloating: () => void;
+  onOpenFull: () => void;
+}> = React.memo(({ onOpenFloating, onOpenFull }) => {
+  const pomoStatus = usePomodoroStore((s) => s.status);
+  const pomoMode = usePomodoroStore((s) => s.mode);
+  const pomoRemaining = usePomodoroStore((s) => s.remainingSeconds);
+  const pomoElapsed = usePomodoroStore((s) => s.elapsedSeconds);
+  const pomoTopic = usePomodoroStore((s) => s.boundTodoTitle || s.topic);
+  const pomoToggle = usePomodoroStore((s) => s.toggle);
+
+  return (
+    <div className="h-full flex flex-col justify-between gap-2 bg-gradient-to-br from-transparent to-primary/[0.06] rounded-xl p-1">
+      <div>
+        <div className="text-[12px] text-txt-muted truncate">
+          当前主题：{pomoTopic || '自由专注'}
+        </div>
+        <div className="text-[40px] font-bold font-mono tabular-nums text-txt tracking-tight mt-2 leading-none">
+          {fmtClock(pomoMode === 'stopwatch' ? pomoElapsed : pomoRemaining)}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={pomoToggle}
+          className="wb-btn-primary flex-1 py-1.5 text-xs"
+        >
+          {pomoStatus === 'running' ? (
+            <>
+              <Pause className="w-3.5 h-3.5" /> 暂停
+            </>
+          ) : (
+            <>
+              <Play className="w-3.5 h-3.5" /> 开始专注
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenFloating}
+          title="置顶迷你小窗"
+          className="wb-btn-outline px-2.5 py-1.5"
+        >
+          <PictureInPicture2 className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onOpenFull}
+          className="wb-btn-outline px-2.5 py-1.5 text-xs"
+        >
+          完整视图
+        </button>
+      </div>
+    </div>
+  );
+});
+
 export const DashboardView: React.FC = () => {
   const navigateTo = useAppStore((s) => s.navigateTo);
   const toggleFloatingTimer = useAppStore((s) => s.toggleFloatingTimer);
@@ -119,16 +186,10 @@ export const DashboardView: React.FC = () => {
   const bumpCheckin = useDataStore((s) => s.bumpCheckin);
   const bumpTodos = useDataStore((s) => s.bumpTodos);
 
-  const pomoStatus = usePomodoroStore((s) => s.status);
-  const pomoMode = usePomodoroStore((s) => s.mode);
-  const pomoRemaining = usePomodoroStore((s) => s.remainingSeconds);
-  const pomoElapsed = usePomodoroStore((s) => s.elapsedSeconds);
-  const pomoTopic = usePomodoroStore((s) => s.boundTodoTitle || s.topic);
-  const pomoToggle = usePomodoroStore((s) => s.toggle);
-
   const [checkin, setCheckin] = useState<CheckinSummary | null>(null);
   const [todoStats, setTodoStats] = useState<TodoStats | null>(null);
   const [todos, setTodos] = useState<TodoItem[]>([]);
+  const [pinnedGoals, setPinnedGoals] = useState<TodoGoal[]>([]);
   const [pomoStats, setPomoStats] = useState<PomodoroStats | null>(null);
   const [recentNotes, setRecentNotes] = useState<NoteMeta[]>([]);
   const [totalNoteCount, setTotalNoteCount] = useState(0);
@@ -142,6 +203,7 @@ export const DashboardView: React.FC = () => {
   const cardElMapRef = useRef<Map<DashboardCardId, HTMLElement>>(new Map());
   const prevRectsRef = useRef<Map<DashboardCardId, DOMRect>>(new Map());
   const flipCleanupTimersRef = useRef<Map<DashboardCardId, number>>(new Map());
+  const flipRafRef = useRef<number | null>(null);
   const floatingRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<PendingDragSession | null>(null);
   const pointerPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -245,7 +307,7 @@ export const DashboardView: React.FC = () => {
     if (prevRects.size === 0) return;
 
     const draggedId = activeDragRef.current?.id ?? null;
-    const toAnimate: HTMLElement[] = [];
+    const toAnimate: Array<{ id: DashboardCardId; el: HTMLElement }> = [];
 
     cardElMapRef.current.forEach((el, id) => {
       if (id === draggedId) return;
@@ -257,7 +319,7 @@ export const DashboardView: React.FC = () => {
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
 
       const existingTimer = flipCleanupTimersRef.current.get(id);
-      if (existingTimer) {
+      if (existingTimer !== undefined) {
         window.clearTimeout(existingTimer);
         flipCleanupTimersRef.current.delete(id);
       }
@@ -265,7 +327,7 @@ export const DashboardView: React.FC = () => {
       el.style.transition = 'none';
       el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
       el.style.zIndex = '5';
-      toAnimate.push(el);
+      toAnimate.push({ id, el });
     });
 
     prevRectsRef.current = new Map();
@@ -275,32 +337,36 @@ export const DashboardView: React.FC = () => {
     // Force single layout reflow before playing spring easing back to natural slot
     void document.body.offsetHeight;
 
-    requestAnimationFrame(() => {
-      for (const el of toAnimate) {
+    if (flipRafRef.current !== null) {
+      cancelAnimationFrame(flipRafRef.current);
+    }
+    flipRafRef.current = requestAnimationFrame(() => {
+      flipRafRef.current = null;
+      for (const { id, el } of toAnimate) {
         el.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
         el.style.transform = '';
-      }
-      const timerId = window.setTimeout(() => {
-        for (const el of toAnimate) {
+        const timerId = window.setTimeout(() => {
           el.style.transition = '';
           el.style.zIndex = '';
-        }
-      }, 420);
-      cardElMapRef.current.forEach((el, id) => {
-        if (toAnimate.includes(el)) {
-          flipCleanupTimersRef.current.set(id, timerId);
-        }
-      });
+          flipCleanupTimersRef.current.delete(id);
+        }, 420);
+        flipCleanupTimersRef.current.set(id, timerId);
+      }
     });
   }, [layoutSignature]);
 
   useEffect(() => {
     const timers = flipCleanupTimersRef.current;
     return () => {
+      if (flipRafRef.current !== null) {
+        cancelAnimationFrame(flipRafRef.current);
+        flipRafRef.current = null;
+      }
       timers.forEach((t) => window.clearTimeout(t));
       timers.clear();
       if (autoScrollRafRef.current !== null) {
         cancelAnimationFrame(autoScrollRafRef.current);
+        autoScrollRafRef.current = null;
       }
     };
   }, []);
@@ -318,10 +384,12 @@ export const DashboardView: React.FC = () => {
   }, [editing]);
 
   const loadAll = useCallback(async () => {
-    const [ci, ts, td, ps, nt, dg] = await Promise.all([
+    await window.workbenchAPI.todo.syncAutoDailyTodos().catch(() => {});
+    const [ci, ts, td, gl, ps, nt, dg] = await Promise.all([
       window.workbenchAPI.checkin.getSummary(),
       window.workbenchAPI.todo.getStats(14),
       window.workbenchAPI.todo.list(),
+      window.workbenchAPI.todo.listGoals(),
       window.workbenchAPI.pomodoro.getStats(),
       window.workbenchAPI.notes.list(),
       window.workbenchAPI.diagrams.list(),
@@ -329,6 +397,7 @@ export const DashboardView: React.FC = () => {
     setCheckin(ci);
     setTodoStats(ts);
     setTodos(td.filter((t) => t.status === 'todo').slice(0, 8));
+    setPinnedGoals(gl.filter((g) => g.pinned === 1 && g.status !== 'archived').slice(0, 3));
     setPomoStats(ps);
     setTotalNoteCount(nt.length);
     setRecentNotes(nt.slice(0, 6));
@@ -597,10 +666,16 @@ export const DashboardView: React.FC = () => {
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', finishDrag);
     window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('blur', finishDrag);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('blur', finishDrag);
+      dragSessionRef.current = null;
+      stopAutoScroll();
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
     };
   }, [getCardMeta, hitTestAndSwap, persistedCards, startAutoScrollLoop, stopAutoScroll, updateDashboard]);
 
@@ -645,11 +720,7 @@ export const DashboardView: React.FC = () => {
           </button>
         );
       case 'builtin:pomodoro':
-        return (
-          <span className="wb-badge bg-elevated border border-border text-txt-secondary shrink-0">
-            {pomoStatus === 'running' ? '进行中' : pomoStatus === 'paused' ? '已暂停' : '空闲'}
-          </span>
-        );
+        return <DashboardPomodoroStatusBadge />;
       case 'builtin:notes':
         return (
           <button
@@ -709,97 +780,117 @@ export const DashboardView: React.FC = () => {
 
     switch (card.id) {
       case 'builtin:todos':
-        return todos.length === 0 ? (
+        return todos.length === 0 && pinnedGoals.length === 0 ? (
           <div className="h-full flex items-center justify-center text-sm text-txt-muted">
             所有待办都清空啦 🎉
           </div>
         ) : (
-          <div className="space-y-1.5">
-            {todos.map((t) => (
-              <div
-                key={t.id}
-                className="flex items-center gap-3 p-2 rounded-xl hover:bg-hover transition cursor-pointer"
-                onClick={() => !editing && navigateTo({ module: 'todos', todoId: t.id })}
-              >
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    if (editing) return;
-                    await window.workbenchAPI.todo.update(t.id, { status: 'done' });
-                    bumpTodos();
-                    bumpCheckin();
-                  }}
-                  className="text-txt-muted hover:text-success shrink-0"
-                >
-                  <Circle className="w-4 h-4" />
-                </button>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm text-txt truncate">{t.title}</div>
-                  {t.subtasks.length > 0 && (
-                    <div className="flex items-center gap-2 mt-1">
-                      <div className="flex-1 h-1 rounded-full bg-elevated overflow-hidden">
+          <div className="space-y-2.5">
+            {pinnedGoals.length > 0 && (
+              <div className="space-y-1.5 pb-2 border-b border-border">
+                {pinnedGoals.map((g) => {
+                  const isDone = g.status === 'completed';
+                  return (
+                    <div
+                      key={g.id}
+                      onClick={() => !editing && navigateTo({ module: 'todos' })}
+                      className="rounded-xl bg-elevated/60 border border-border/80 px-2.5 py-2 hover:border-border-strong transition cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-txt truncate">📌 {g.title}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`text-[11px] font-semibold tabular-nums ${
+                              isDone ? 'text-success' : 'text-primary'
+                            }`}
+                          >
+                            {g.current_value}/{g.target_value} {g.unit} · {g.progress}%
+                          </span>
+                          {!isDone && (
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                if (editing) return;
+                                await window.workbenchAPI.todo.advanceGoal(g.id, g.step);
+                                bumpTodos();
+                              }}
+                              className="px-1.5 py-0.5 rounded-md bg-primary text-white text-[10px] font-semibold hover:opacity-90 tabular-nums transition"
+                            >
+                              +{g.step}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-1.5 h-1.5 rounded-full bg-card overflow-hidden">
                         <div
-                          className="h-full bg-primary rounded-full"
-                          style={{ width: `${t.progress}%` }}
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isDone ? 'bg-success' : 'bg-primary'
+                          }`}
+                          style={{ width: `${g.progress}%` }}
                         />
                       </div>
-                      <span className="text-[10px] text-txt-muted tabular-nums">{t.progress}%</span>
                     </div>
-                  )}
-                </div>
-                <span className="text-[11px] text-txt-muted shrink-0 tabular-nums">
-                  {t.actual_pomodoros}/{t.estimated_pomodoros}🍅
-                </span>
+                  );
+                })}
               </div>
-            ))}
+            )}
+
+            {todos.length === 0 ? (
+              <div className="py-3 text-center text-xs text-txt-muted">今日待办已全部完成 🎉</div>
+            ) : (
+              <div className="space-y-1.5">
+                {todos.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center gap-3 p-2 rounded-xl hover:bg-hover transition cursor-pointer"
+                    onClick={() => !editing && navigateTo({ module: 'todos', todoId: t.id })}
+                  >
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (editing) return;
+                        await window.workbenchAPI.todo.update(t.id, { status: 'done' });
+                        bumpTodos();
+                        bumpCheckin();
+                      }}
+                      className="text-txt-muted hover:text-success shrink-0"
+                    >
+                      <Circle className="w-4 h-4" />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm text-txt truncate">{t.title}</div>
+                      {t.subtasks.length > 0 && (
+                        <div className="flex items-center gap-2 mt-1">
+                          <div className="flex-1 h-1 rounded-full bg-elevated overflow-hidden">
+                            <div
+                              className="h-full bg-primary rounded-full"
+                              style={{ width: `${t.progress}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] text-txt-muted tabular-nums">
+                            {t.progress}%
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-txt-muted shrink-0 tabular-nums">
+                      {t.actual_pomodoros}/{t.estimated_pomodoros}🍅
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         );
 
       case 'builtin:pomodoro':
         return (
-          <div className="h-full flex flex-col justify-between gap-2 bg-gradient-to-br from-transparent to-primary-soft/35 rounded-xl p-1">
-            <div>
-              <div className="text-[12px] text-txt-muted truncate">
-                当前主题：{pomoTopic || '自由专注'}
-              </div>
-              <div className="text-[40px] font-bold font-mono tabular-nums text-txt tracking-tight mt-2 leading-none">
-                {fmtClock(pomoMode === 'stopwatch' ? pomoElapsed : pomoRemaining)}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={pomoToggle}
-                className="wb-btn-primary flex-1 py-1.5 text-xs"
-              >
-                {pomoStatus === 'running' ? (
-                  <>
-                    <Pause className="w-3.5 h-3.5" /> 暂停
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3.5 h-3.5" /> 开始专注
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleFloatingTimer()}
-                title="置顶迷你小窗"
-                className="wb-btn-outline px-2.5 py-1.5"
-              >
-                <PictureInPicture2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateTo({ module: 'pomodoro' })}
-                className="wb-btn-outline px-2.5 py-1.5 text-xs"
-              >
-                完整视图
-              </button>
-            </div>
-          </div>
+          <DashboardPomodoroCard
+            onOpenFloating={() => toggleFloatingTimer()}
+            onOpenFull={() => navigateTo({ module: 'pomodoro' })}
+          />
         );
 
       case 'builtin:notes':
@@ -921,17 +1012,17 @@ export const DashboardView: React.FC = () => {
     <div ref={scrollContainerRef} className="h-full overflow-y-auto p-6">
       <div className="max-w-6xl mx-auto space-y-5">
         {/* Welcome banner (button count & Customize button position strictly locked!) */}
-        <div className="wb-card p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 bg-gradient-to-br from-card via-card to-primary-soft/45">
+        <div className="wb-card p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 bg-gradient-to-br from-card via-card to-primary/[0.08]">
           <div className="min-w-0">
             <div className="text-xs text-txt-muted">{todayDisplay}</div>
             <h2 className="text-xl font-bold text-txt mt-1 truncate">
               {greeting}，开启今天的深度专注吧 ✨
             </h2>
-            <p className="text-sm text-txt-secondary mt-1 truncate">
-              {showCheckin && checkin?.checkedInToday
-                ? `今日已签到 · 当前已连续打卡 ${checkin.currentStreak} 天，继续保持！`
-                : '内置功能与扩展插件共享同一套首页卡片，点击右侧「自定义首页」自由排布。'}
-            </p>
+            {showCheckin && checkin?.checkedInToday && (
+              <p className="text-sm text-txt-secondary mt-1 truncate">
+                今日已签到 · 当前已连续打卡 {checkin.currentStreak} 天
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
             {showCheckin &&
@@ -983,7 +1074,7 @@ export const DashboardView: React.FC = () => {
               className={`min-w-[116px] justify-center px-3 py-1.5 text-[13px] shrink-0 ${
                 editing
                   ? 'wb-btn-primary'
-                  : 'wb-btn-outline border-primary/35 bg-primary-soft/60 text-primary hover:bg-primary-soft'
+                  : 'wb-btn-outline border-primary/35 bg-primary/10 text-primary hover:bg-primary/15'
               }`}
             >
               {editing ? (
@@ -1005,9 +1096,6 @@ export const DashboardView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-txt">显示 / 添加首页卡片</div>
-                <div className="text-xs text-txt-muted mt-0.5">
-                  按住任意卡片空白标题处直接拖拽交换位置（按 Esc 退出）；隐藏不会卸载插件
-                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {renderPillToggle({
@@ -1109,14 +1197,15 @@ export const DashboardView: React.FC = () => {
                 className="wb-card p-4 text-left hover:border-border-strong transition"
               >
                 <div className="flex items-center justify-between text-txt-muted text-xs">
-                  <span>本周任务达成</span>
+                  <span>知识笔记</span>
                   <FileText className="w-4 h-4 text-violet-500" />
                 </div>
                 <div className="text-2xl font-bold text-txt mt-2 tabular-nums">
-                  {todoStats?.week.rate ?? 0}%
+                  {totalNoteCount}{' '}
+                  <span className="text-xs font-normal text-txt-muted">篇</span>
                 </div>
-                <div className="text-[11px] text-txt-muted mt-1">
-                  知识文档 {totalNoteCount} 篇
+                <div className="text-[11px] text-txt-muted mt-1 truncate">
+                  {recentNotes[0] ? `最近：${recentNotes[0].title}` : '暂无笔记'}
                 </div>
               </button>
             )}
@@ -1125,11 +1214,8 @@ export const DashboardView: React.FC = () => {
 
         {/* Single Unified Bento 12-Column Grid */}
         {visibleCards.length === 0 ? (
-          <div className="wb-card p-10 text-center space-y-2 border-dashed">
+          <div className="wb-card p-10 text-center border-dashed">
             <div className="text-sm font-medium text-txt">首页暂时没有显示任何卡片</div>
-            <div className="text-xs text-txt-muted">
-              点击右上角「自定义首页」，勾回需要的内置模块或已安装插件即可。
-            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 lg:auto-rows-[220px] grid-flow-dense gap-5">
@@ -1154,7 +1240,7 @@ export const DashboardView: React.FC = () => {
                   className={`${spanClass} ${rowClass} ${minHeightClass} wb-card p-4 h-full flex flex-col gap-2.5 overflow-hidden select-none ${
                     editing
                       ? isDraggedPlaceholder
-                        ? 'opacity-35 scale-[0.985] border-dashed border-primary/60 bg-primary-soft/20'
+                        ? 'opacity-35 scale-[0.985] border-dashed border-primary/60 bg-primary/10'
                         : 'border-dashed border-primary/40 hover:border-primary/70 cursor-grab active:cursor-grabbing'
                       : ''
                   } ${editing ? 'transition-[opacity,border-color,background-color] duration-200' : ''}`}

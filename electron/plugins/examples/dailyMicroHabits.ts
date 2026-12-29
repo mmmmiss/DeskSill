@@ -5,6 +5,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>每日喝水与微习惯</title>
   <style>
+    [hidden] { display: none !important; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       min-height: 100%;
@@ -23,7 +24,6 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: var(--border-strong, #d0d5dd); border-radius: 999px; }
     ::-webkit-scrollbar-track { background: var(--bg-app, #f7f8fa); }
-    select option { background: var(--bg-card, #ffffff); color: var(--text-primary, #171a23); }
 
     .wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .card {
@@ -78,6 +78,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
     .btn-primary {
       background: var(--accent, #0284c7); color: #ffffff; border-color: var(--accent, #0284c7);
     }
+    html.dark .btn-primary { color: #0f172a; }
     .btn-soft {
       background: var(--accent-soft, #f0f9ff); color: var(--accent, #0284c7); border-color: transparent;
     }
@@ -85,7 +86,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
     .btn-danger { color: #ef4444; border-color: rgba(239,68,68,.3); background: rgba(239,68,68,.08); }
     html.dark .btn-danger { color: #f87171; }
 
-    input, select {
+    input {
       width: 100%;
       padding: 8px 11px;
       border-radius: 10px;
@@ -96,7 +97,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
       outline: none;
       font-family: inherit;
     }
-    input:focus, select:focus { border-color: var(--accent, #0284c7); box-shadow: 0 0 0 3px var(--accent-soft, rgba(2,132,199,.15)); }
+    input:focus { border-color: var(--accent, #0284c7); box-shadow: 0 0 0 3px var(--accent-soft, rgba(2,132,199,.15)); }
 
     /* Water card */
     .water-card { text-align: center; display: flex; flex-direction: column; gap: 12px; }
@@ -157,6 +158,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
       transition: transform .12s ease, border-color .12s ease;
     }
     .check.done { background: var(--success, #10b981); border-color: var(--success, #10b981); }
+    html.dark .check.done { color: #0f172a; }
     .habit-info { min-width: 0; flex: 1; }
     .habit-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .habit-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -254,6 +256,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
       border: 0; border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 700;
       background: var(--accent, #0284c7); color: #ffffff; cursor: pointer;
     }
+    html.dark .undo-btn { color: #0f172a; }
 
     /* Widget-only elements hidden in full mode */
     .mh-w-wrap { display: none; }
@@ -290,7 +293,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
     .w-water-fill.met { background: var(--success, #10b981); }
     .w-habit-grid {
       flex: 1; min-height: 0;
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
       align-content: center; overflow: hidden;
     }
     .w-pill {
@@ -301,6 +304,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
       font-size: 12px; font-weight: 600; text-align: left;
     }
     .w-pill.done { border-color: var(--success, #10b981); background: rgba(16,185,129,.09); }
+    html.dark .w-pill.done { background: rgba(52,211,153,.14); }
     .w-pill-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .w-pill.done .w-pill-lbl { text-decoration: line-through; opacity: .68; }
     .w-more-pill {
@@ -333,7 +337,6 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         <div class="mh-logo">💧</div>
         <div>
           <div class="mh-title">每日喝水与微习惯</div>
-          <div class="muted">记录饮水节奏与日常微习惯，让好状态自然积累</div>
         </div>
       </div>
       <div class="row-tight">
@@ -451,7 +454,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         <button class="btn btn-sm" data-close="modalHabit" type="button">关闭</button>
       </div>
       <div class="field" id="tplField">
-        <label>书桌高频模板（点击快速填入）</label>
+        <label>常用微习惯</label>
         <div class="tpl-pills" id="tplPills"></div>
       </div>
       <div class="field">
@@ -463,11 +466,11 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         <input id="inpHabitTitle" maxlength="32" placeholder="如：饭后散步 15 分钟" />
       </div>
       <div class="field">
-        <label for="selFreq">频次</label>
-        <select id="selFreq">
-          <option value="daily">每日</option>
-          <option value="weekday">仅工作日（周一至周五）</option>
-        </select>
+        <label>频次</label>
+        <div class="seg" id="freqSeg" style="width:100%;">
+          <button type="button" class="seg-btn active" data-freq="daily" style="flex:1;">每日</button>
+          <button type="button" class="seg-btn" data-freq="weekday" style="flex:1;">工作日</button>
+        </div>
       </div>
       <div class="row" style="justify-content:flex-end;">
         <button class="btn" data-close="modalHabit" type="button">取消</button>
@@ -490,7 +493,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         <button class="btn btn-sm" data-goal="3000" type="button">3000 ml</button>
       </div>
       <div class="field">
-        <label for="inpGoalMl">自定义目标（500–6000 ml）</label>
+        <label for="inpGoalMl">自定义目标 ml</label>
         <input id="inpGoalMl" type="number" min="500" max="6000" step="100" />
       </div>
       <div class="row" style="justify-content:flex-end;">
@@ -577,15 +580,56 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         if (/写|复盘|日记/.test(t)) return '✍️';
         return '✨';
       }
+      function isPlainObj(v) {
+        return Boolean(v && typeof v === 'object' && !Array.isArray(v));
+      }
       function migrateState(raw) {
         var base = JSON.parse(JSON.stringify(DEFAULT_STATE));
-        if (!raw || typeof raw !== 'object') return base;
-        var s = Object.assign({}, base, raw);
-        s.waterGoalMl = Math.max(500, Math.min(6000, Number(s.waterGoalMl) || 2000));
-        s.waterByDate = (raw.waterByDate && typeof raw.waterByDate === 'object') ? Object.assign({}, raw.waterByDate) : {};
-        s.waterMlByDate = (raw.waterMlByDate && typeof raw.waterMlByDate === 'object') ? Object.assign({}, raw.waterMlByDate) : {};
-        s.waterLogsByDate = (raw.waterLogsByDate && typeof raw.waterLogsByDate === 'object') ? Object.assign({}, raw.waterLogsByDate) : {};
-        s.syncedTodosByDate = (raw.syncedTodosByDate && typeof raw.syncedTodosByDate === 'object') ? Object.assign({}, raw.syncedTodosByDate) : {};
+        if (!isPlainObj(raw)) return base;
+        var s = Object.assign({}, base);
+        s.waterGoalMl = Math.max(500, Math.min(6000, Number(raw.waterGoalMl) || 2000));
+        s.waterByDate = {};
+        if (isPlainObj(raw.waterByDate)) {
+          Object.keys(raw.waterByDate).forEach(function (k) {
+            var v = Number(raw.waterByDate[k]);
+            if (Number.isFinite(v) && v >= 0) s.waterByDate[k] = v;
+          });
+        }
+        s.waterMlByDate = {};
+        if (isPlainObj(raw.waterMlByDate)) {
+          Object.keys(raw.waterMlByDate).forEach(function (k) {
+            var v = Number(raw.waterMlByDate[k]);
+            if (Number.isFinite(v) && v >= 0) s.waterMlByDate[k] = Math.round(v);
+          });
+        }
+        s.waterLogsByDate = {};
+        if (isPlainObj(raw.waterLogsByDate)) {
+          Object.keys(raw.waterLogsByDate).forEach(function (k) {
+            var arr = raw.waterLogsByDate[k];
+            if (!Array.isArray(arr)) return;
+            var cleaned = arr
+              .filter(function (entry) { return isPlainObj(entry); })
+              .map(function (entry) {
+                var mlVal = Number(entry.ml);
+                if (!Number.isFinite(mlVal) || mlVal <= 0) return null;
+                return {
+                  id: String(entry.id || uid('wl')),
+                  ml: Math.round(mlVal),
+                  time: String(entry.time || '00:00').slice(0, 16)
+                };
+              })
+              .filter(Boolean);
+            if (cleaned.length > 0) s.waterLogsByDate[k] = cleaned;
+          });
+        }
+        s.syncedTodosByDate = {};
+        if (isPlainObj(raw.syncedTodosByDate)) {
+          Object.keys(raw.syncedTodosByDate).forEach(function (k) {
+            var arr = raw.syncedTodosByDate[k];
+            if (!Array.isArray(arr)) return;
+            s.syncedTodosByDate[k] = Array.from(new Set(arr.filter(function (x) { return typeof x === 'string' && x; })));
+          });
+        }
         // Migrate v1 cup counts -> ml seamlessly
         Object.keys(s.waterByDate).forEach(function (k) {
           if (s.waterMlByDate[k] == null) {
@@ -593,16 +637,22 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
           }
         });
         if (Array.isArray(raw.habits)) {
-          s.habits = raw.habits.map(function (h) {
-            return {
-              id: String(h.id || uid('h')),
-              icon: h.icon || guessIcon(h.title),
-              title: String(h.title || '').trim(),
-              freq: h.freq === 'weekday' ? 'weekday' : 'daily',
-              archived: !!h.archived,
-              doneDates: Array.isArray(h.doneDates) ? Array.from(new Set(h.doneDates)) : []
-            };
-          }).filter(function (h) { return h.title; });
+          s.habits = raw.habits
+            .filter(function (h) { return isPlainObj(h); })
+            .map(function (h) {
+              var dates = Array.isArray(h.doneDates)
+                ? Array.from(new Set(h.doneDates.filter(function (d) { return typeof d === 'string' && d; })))
+                : [];
+              return {
+                id: String(h.id || uid('h')),
+                icon: typeof h.icon === 'string' && h.icon.trim() ? h.icon.trim().slice(0, 8) : guessIcon(h.title),
+                title: String(h.title || '').trim(),
+                freq: h.freq === 'weekday' ? 'weekday' : 'daily',
+                archived: !!h.archived,
+                doneDates: dates
+              };
+            })
+            .filter(function (h) { return h.title; });
         }
         s.schemaVersion = 2;
         return s;
@@ -712,13 +762,13 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         document.getElementById('waterPct').textContent = pct + '%';
         document.getElementById('waterRing').style.setProperty('--pct', pct + '%');
         document.getElementById('waterCupHint').textContent = '约 ' + (Math.round((ml / 250) * 10) / 10) + ' 杯';
-        var logs = state.waterLogsByDate[selKey] || [];
+        var logs = Array.isArray(state.waterLogsByDate[selKey]) ? state.waterLogsByDate[selKey] : [];
         var logsEl = document.getElementById('waterLogs');
         if (!logs.length) {
-          logsEl.innerHTML = '<span class="muted">暂无饮水明细，点上方快捷按钮记录</span>';
+          logsEl.innerHTML = '<span class="muted">暂无饮水记录</span>';
         } else {
           logsEl.innerHTML = logs.slice().reverse().map(function (lg) {
-            return '<span class="log-chip">' + escapeHtml(lg.time) + ' +' + lg.ml + 'ml <button type="button" data-del-wl="' + escapeHtml(lg.id) + '" aria-label="删除">×</button></span>';
+            return '<span class="log-chip">' + escapeHtml(lg.time) + ' +' + escapeHtml(String(Number(lg.ml) || 0)) + 'ml <button type="button" data-del-wl="' + escapeHtml(lg.id) + '" aria-label="删除">×</button></span>';
           }).join('');
           logsEl.querySelectorAll('[data-del-wl]').forEach(function (b) {
             b.addEventListener('click', function () {
@@ -957,6 +1007,19 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
           b.addEventListener('click', function () { pickedEmoji = b.getAttribute('data-em'); renderEmojiPicker(); });
         });
       }
+      var pickedFreq = 'daily';
+      function syncFreqSeg(val) {
+        pickedFreq = val === 'weekday' ? 'weekday' : 'daily';
+        document.querySelectorAll('#freqSeg [data-freq]').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-freq') === pickedFreq);
+        });
+      }
+      document.querySelectorAll('#freqSeg [data-freq]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          syncFreqSeg(b.getAttribute('data-freq'));
+        });
+      });
+
       function renderTemplates() {
         var el = document.getElementById('tplPills');
         el.innerHTML = TEMPLATES.map(function (t, i) {
@@ -967,7 +1030,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
             var tpl = TEMPLATES[Number(b.getAttribute('data-tpl'))];
             pickedEmoji = tpl.icon;
             document.getElementById('inpHabitTitle').value = tpl.title;
-            document.getElementById('selFreq').value = tpl.freq;
+            syncFreqSeg(tpl.freq);
             renderEmojiPicker();
           });
         });
@@ -978,7 +1041,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         document.getElementById('modalHabitTitle').textContent = habit ? '编辑微习惯' : '添加微习惯';
         document.getElementById('tplField').hidden = !!habit;
         document.getElementById('inpHabitTitle').value = habit ? habit.title : '';
-        document.getElementById('selFreq').value = habit ? (habit.freq || 'daily') : 'daily';
+        syncFreqSeg(habit ? (habit.freq || 'daily') : 'daily');
         renderEmojiPicker();
         renderTemplates();
         document.getElementById('modalHabit').hidden = false;
@@ -1040,7 +1103,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
       document.getElementById('btnSaveHabit').addEventListener('click', function () {
         var title = document.getElementById('inpHabitTitle').value.trim();
         if (!title) { toast('请输入习惯名称', 'error'); return; }
-        var freq = document.getElementById('selFreq').value === 'weekday' ? 'weekday' : 'daily';
+        var freq = pickedFreq === 'weekday' ? 'weekday' : 'daily';
         if (editingHabitId) {
           state.habits = state.habits.map(function (h) {
             return h.id === editingHabitId ? Object.assign({}, h, { icon: pickedEmoji, title: title, freq: freq }) : h;
@@ -1057,7 +1120,7 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
 
       document.getElementById('btnSyncTodos').addEventListener('click', async function () {
         var k = dateKey(dayOffset);
-        var syncedIds = state.syncedTodosByDate[k] || [];
+        var syncedIds = Array.isArray(state.syncedTodosByDate[k]) ? state.syncedTodosByDate[k].slice() : [];
         var syncedSet = {};
         syncedIds.forEach(function (id) { syncedSet[id] = true; });
         var undone = activeHabits().filter(function (h) {
@@ -1066,7 +1129,10 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
           return !syncedSet[h.id];
         });
         if (!undone.length) {
-          var anyUndone = activeHabits().some(function (h) { return (h.doneDates || []).indexOf(k) < 0; });
+          var anyUndone = activeHabits().some(function (h) {
+            if (h.freq === 'weekday' && isWeekendKey(k)) return false;
+            return (h.doneDates || []).indexOf(k) < 0;
+          });
           toast(anyUndone ? '未完成项已同步过，不会重复创建' : '当前日期的微习惯已全部完成！', 'info');
           return;
         }
@@ -1085,12 +1151,14 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
             syncedIds.push(h.id);
             okCount += 1;
           }
-          state.syncedTodosByDate[k] = syncedIds;
-          save();
           toast('已同步 ' + okCount + ' 项未完成习惯到待办', 'success');
         } catch (err) {
-          toast('同步失败：' + (err && err.message || err), 'error');
+          toast((okCount > 0 ? '已同步 ' + okCount + ' 项，其余失败：' : '同步失败：') + (err && err.message || err), 'error');
         } finally {
+          if (okCount > 0) {
+            state.syncedTodosByDate[k] = Array.from(new Set(syncedIds));
+            save();
+          }
           btn.disabled = false;
         }
       });
@@ -1115,19 +1183,32 @@ export const MICRO_HABITS_HTML = String.raw`<!DOCTYPE html>
         reader.onload = function () {
           try {
             var parsed = JSON.parse(String(reader.result || '{}'));
-            var next = parsed && parsed.state ? parsed.state : parsed;
-            if (!next || (!Array.isArray(next.habits) && !next.waterMlByDate && !next.waterByDate)) {
+            var next = isPlainObj(parsed) && isPlainObj(parsed.state) ? parsed.state : parsed;
+            if (
+              !isPlainObj(next) ||
+              (!Array.isArray(next.habits) && !isPlainObj(next.waterMlByDate) && !isPlainObj(next.waterByDate))
+            ) {
               toast('备份文件格式不正确', 'error');
               return;
             }
-            state = migrateState(next);
+            if (next.waterLogsByDate != null && !isPlainObj(next.waterLogsByDate)) {
+              toast('备份文件中饮水日志格式不正确', 'error');
+              return;
+            }
+            var migrated = migrateState(next);
+            if (Array.isArray(next.habits) && next.habits.length > 0 && migrated.habits.length === 0) {
+              toast('备份文件中没有有效的习惯数据', 'error');
+              return;
+            }
+            state = migrated;
             save();
             render();
             toast('已恢复饮水与微习惯备份', 'success');
           } catch (err) {
             toast('JSON 解析失败', 'error');
+          } finally {
+            e.target.value = '';
           }
-          e.target.value = '';
         };
         reader.readAsText(file, 'utf-8');
       });

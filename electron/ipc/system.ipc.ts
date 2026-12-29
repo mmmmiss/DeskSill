@@ -3,7 +3,12 @@ import type { DndStatus } from '../../src/types/workbench';
 import { isPortableMode, loadConfig, updateConfig, type AppConfig, type FocusScreenSettings } from '../config';
 import { initDatabase } from '../db/database';
 import { seedExamplePluginsIfNeeded } from '../plugins/builtinExamples';
-import { exportWorkspaceZip, initializeWorkspaceData, reindexWorkspace } from '../workspace';
+import {
+  exportWorkspaceZip,
+  initializeWorkspaceData,
+  reindexWorkspace,
+  restoreWorkspaceZip,
+} from '../workspace';
 
 export interface SystemIpcContext {
   getWorkspacePath: () => string;
@@ -79,6 +84,24 @@ export function registerSystemIpc(ctx: SystemIpcContext): void {
       fileCount: stats.fileCount,
       sizeBytes: stats.sizeBytes,
     };
+  });
+
+  ipcMain.handle('system:restoreBackupZip', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择 DeskSill 备份 ZIP 文件',
+      properties: ['openFile'],
+      filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+    });
+    if (res.canceled || res.filePaths.length === 0) return { canceled: true };
+    try {
+      const result = await restoreWorkspaceZip(ctx.getWorkspacePath(), res.filePaths[0]);
+      return result;
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   });
 
   ipcMain.handle('system:reindexWorkspace', () => {

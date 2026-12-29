@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { DndStatus } from '../../src/types/workbench';
+import { writeFileAtomicSync } from '../utils/atomicWrite';
 
 const FRIENDLY_PROCESS_NAMES: Record<string, string> = {
   wechat: '微信',
@@ -71,28 +72,10 @@ export function writeRecoveryFile(filePath: string, sessionIds: string[]): void 
     return;
   }
   const payload = JSON.stringify({ sessionIds, updatedAt: new Date().toISOString() }, null, 2);
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(tmp, payload, 'utf-8');
-    try {
-      fs.renameSync(tmp, filePath);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
-        fs.writeFileSync(filePath, payload, 'utf-8');
-      } else {
-        throw err;
-      }
-    }
+    writeFileAtomicSync(filePath, payload);
   } catch {
     // ignore recovery file write errors
-  } finally {
-    try {
-      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-    } catch {
-      // ignore temp cleanup failure
-    }
   }
 }
 
@@ -590,6 +573,7 @@ export class DndManager {
   >();
 
   private enabled = false;
+  private disposed = false;
   private trackedSessionIds: string[] = [];
   private mutedApps: string[] = [];
   private lastError: string | null = null;
@@ -610,6 +594,10 @@ export class DndManager {
 
   public isActive(): boolean {
     return this.enabled || this.trackedSessionIds.length > 0;
+  }
+
+  public hasActiveWorker(): boolean {
+    return Boolean(this.worker && !this.worker.killed);
   }
 
   public getStatus(): DndStatus {
@@ -779,13 +767,14 @@ export class DndManager {
 
   private startSweep(): void {
     this.stopSweep();
+    if (this.disposed) return;
     this.sweepTimer = setInterval(() => {
-      if (!this.enabled) {
+      if (!this.enabled || this.disposed) {
         this.stopSweep();
         return;
       }
       this.enqueue(async () => {
-        if (!this.enabled) return;
+        if (!this.enabled || this.disposed) return;
         await this.applyMuteSweep();
       }).catch(() => {});
     }, this.sweepIntervalMs);
@@ -833,11 +822,14 @@ export class DndManager {
     }
     return this.enqueue(async () => {
       if (enable) {
+        if (this.disposed) return this.getStatus();
         try {
           this.lastError = null;
           this.enabled = true;
           await this.applyMuteSweep();
-          this.startSweep();
+          if (!this.disposed) {
+            this.startSweep();
+          }
           this.emitStatus();
         } catch (err) {
           this.stopSweep();
@@ -895,30 +887,41 @@ export class DndManager {
   }
 
   public async dispose(): Promise<void> {
+    this.disposed = true;
     this.stopSweep();
     if (!this.isSupported()) {
       this.killWorker();
       return;
     }
-    const toRestore = [...this.trackedSessionIds];
-    this.enabled = false;
-    this.trackedSessionIds = [];
-    this.mutedApps = [];
-    if (toRestore.length > 0) {
-      try {
-        await this.sendCommand({ cmd: 'quit', sessionIds: toRestore }, 2000);
-        removeRecoveryFile(this.recoveryFilePath);
-      } catch {
-        // fallback: leave recovery file for next launch
+    try {
+      // Wait briefly for any in-flight opQueue work (e.g., applyMuteSweep) to register muted sessions
+      await Promise.race([
+        this.opQueue.catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 800)),
+      ]);
+
+      const toRestore = [...this.trackedSessionIds];
+      this.enabled = false;
+      this.trackedSessionIds = [];
+      this.mutedApps = [];
+
+      if (toRestore.length > 0) {
+        try {
+          await this.sendCommand({ cmd: 'quit', sessionIds: toRestore }, 1500);
+          removeRecoveryFile(this.recoveryFilePath);
+        } catch {
+          // fallback: leave recovery file for next launch
+        }
+      } else if (this.worker && !this.worker.killed) {
+        try {
+          await this.sendCommand({ cmd: 'quit', sessionIds: [] }, 800);
+        } catch {
+          // ignore
+        }
       }
-    } else if (this.worker && !this.worker.killed) {
-      try {
-        await this.sendCommand({ cmd: 'quit', sessionIds: [] }, 800);
-      } catch {
-        // ignore
-      }
+    } finally {
+      this.killWorker();
     }
-    this.killWorker();
   }
 
   private killWorker(): void {

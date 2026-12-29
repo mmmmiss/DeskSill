@@ -258,7 +258,7 @@ export const StudyBackdrop: React.FC = () => {
   const handleVideoError = useCallback(() => {
     setVideoReady(false);
     const msg = activeCustomWallpaper
-      ? '自定义视频无法解码（如为 H.265/HEVC，请转为 H.264 MP4/WebM）'
+      ? '自定义视频无法解码，请转为 H.264 编码的 MP4 或 WebM'
       : '动态壁纸视频加载失败，已保留静态封面';
     setVideoError(msg);
     pushToast(msg, 'error');
@@ -266,6 +266,40 @@ export const StudyBackdrop: React.FC = () => {
 
   const isVisible = backdropMode !== 'hidden';
   const clampedDim = Math.max(0, Math.min(0.45, overlayDim));
+  const [hasEnteredStudy, setHasEnteredStudy] = useState(isVisible);
+
+  useEffect(() => {
+    if (isVisible) setHasEnteredStudy(true);
+  }, [isVisible]);
+
+  // Idle pre-decode active backdrop image after startup so first Focus Mode entry paints in 0ms
+  useEffect(() => {
+    if (!hasConfig || !activeImageUrl) return;
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = activeImageUrl;
+      img.decode?.().catch(() => {});
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warm, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasConfig, activeImageUrl]);
 
   return (
     <div
@@ -274,39 +308,42 @@ export const StudyBackdrop: React.FC = () => {
         isVisible ? 'opacity-100' : 'opacity-0'
       }`}
     >
-      {/* Wallpaper media layer */}
-      <div className="absolute inset-0 transition-all duration-500">
-        {activeImageUrl && (
-          <img
-            src={activeImageUrl}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-        )}
+      {/* Wallpaper media layer (mounted on first study entry to avoid startup decode cost) */}
+      {(hasEnteredStudy || isVisible) && (
+        <div className="absolute inset-0 transition-all duration-500">
+          {activeImageUrl && (
+            <img
+              src={activeImageUrl}
+              alt=""
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
 
-        {mediaKind === 'video' && activeVideoUrl && (
-          <video
-            key={activeVideoUrl}
-            ref={videoRef}
-            src={activeVideoUrl}
-            poster={activeImageUrl || undefined}
-            autoPlay={shouldPlayVideo}
-            loop
-            muted={!(shouldPlayVideoAudio && isImmersive)}
-            playsInline
-            preload={isVisible ? 'auto' : 'none'}
-            onLoadedData={handleVideoReady}
-            onCanPlay={handleVideoReady}
-            onPlaying={() => setVideoReady(true)}
-            onError={handleVideoError}
-            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
-              videoReady && backdropMode === 'study' ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-        )}
+          {mediaKind === 'video' && activeVideoUrl && (
+            <video
+              key={activeVideoUrl}
+              ref={videoRef}
+              src={activeVideoUrl}
+              poster={activeImageUrl || undefined}
+              autoPlay={shouldPlayVideo}
+              loop
+              muted={!(shouldPlayVideoAudio && isImmersive)}
+              playsInline
+              preload={isVisible ? 'metadata' : 'none'}
+              onLoadedData={handleVideoReady}
+              onCanPlay={handleVideoReady}
+              onPlaying={() => setVideoReady(true)}
+              onError={handleVideoError}
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+                videoReady && backdropMode === 'study' ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          )}
 
-        <AmbientParticles preset={activeParticlePreset} active={backdropMode === 'study'} />
-      </div>
+          <AmbientParticles preset={activeParticlePreset} active={backdropMode === 'study'} />
+        </div>
+      )}
 
       {/* Mode-specific subtle overlay (minimal dim so 4K artwork stays luminous & crisp) */}
       {backdropMode === 'study' && (

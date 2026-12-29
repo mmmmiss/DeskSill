@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, FolderOpen, Pin, PinOff, Puzzle, RefreshCw, Shield } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { InstalledPlugin } from '../../types/workbench';
+import { getPermissionLabel } from './agentPromptTemplate';
 import { PluginSandboxFrame } from './PluginSandboxFrame';
 
 interface PluginHostViewProps {
@@ -13,8 +14,11 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
   const config = useAppStore((s) => s.config);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const togglePluginOnDashboard = useAppStore((s) => s.togglePluginOnDashboard);
+  const refreshPlugins = useAppStore((s) => s.refreshPlugins);
+  const pushToast = useAppStore((s) => s.pushToast);
 
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [enabling, setEnabling] = useState(false);
 
   const plugin: InstalledPlugin | undefined = useMemo(
     () => plugins.find((p) => p.manifest.id === pluginId),
@@ -24,6 +28,20 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
   const isPinned = Boolean(
     config?.dashboard?.cards?.some((c) => c.id === `plugin:${pluginId}` && c.visible)
   );
+
+  const handleEnablePlugin = async () => {
+    if (!plugin || enabling) return;
+    setEnabling(true);
+    try {
+      await window.workbenchAPI.plugins.setEnabled(plugin.manifest.id, true);
+      await refreshPlugins();
+      pushToast(`已启用「${plugin.manifest.name}」`, 'success');
+    } catch (err) {
+      pushToast(`启用失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setEnabling(false);
+    }
+  };
 
   if (!plugin) {
     return (
@@ -59,6 +77,32 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
     );
   }
 
+  if (!plugin.enabled) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center p-8 text-center gap-3">
+        <Puzzle className="w-8 h-8 text-txt-muted" />
+        <div className="text-sm font-medium text-txt">插件「{plugin.manifest.name}」已停用</div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={enabling}
+            onClick={handleEnablePlugin}
+            className="wb-btn-primary text-xs"
+          >
+            {enabling ? '启用中…' : '重新启用'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveModule('plugins')}
+            className="wb-btn-outline text-xs"
+          >
+            返回插件中心
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-full flex flex-col bg-app overflow-hidden">
       {/* Compact plugin toolbar */}
@@ -69,7 +113,7 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
           <span className="text-[11px] font-mono text-txt-muted">v{plugin.manifest.version}</span>
           {plugin.manifest.permissions.length > 0 && (
             <span
-              title={`已授权权限：${plugin.manifest.permissions.join(', ')}`}
+              title={plugin.manifest.permissions.map(getPermissionLabel).join('、')}
               className="hidden sm:inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-elevated text-txt-muted"
             >
               <Shield className="w-3 h-3" /> {plugin.manifest.permissions.length} 项权限
@@ -80,7 +124,7 @@ export const PluginHostView: React.FC<PluginHostViewProps> = ({ pluginId }) => {
           <button
             type="button"
             onClick={() => togglePluginOnDashboard(pluginId)}
-            title={isPinned ? '从工作台首页取消固定（不会卸载插件）' : '将该插件卡片放到工作台首页'}
+            title={isPinned ? '从工作台首页取消固定' : '固定到工作台首页'}
             className={`text-xs py-1 px-2.5 ${isPinned ? 'wb-btn-outline border-primary/40 bg-primary-soft text-primary' : 'wb-btn-ghost'}`}
           >
             {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}

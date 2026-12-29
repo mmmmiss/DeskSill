@@ -22,9 +22,9 @@ export function getInstallKindLabel(kind: UpdateInstallKind): string {
     case 'win-zip':
       return 'Windows 绿色解压版';
     case 'mac-arm64':
-      return 'macOS (Apple Silicon)';
+      return 'macOS Apple Silicon';
     case 'mac-x64':
-      return 'macOS (Intel)';
+      return 'macOS Intel';
     default:
       return '桌面版';
   }
@@ -165,14 +165,9 @@ export const UpdateModal: React.FC = () => {
     >
       <div className="space-y-4">
         {/* Data Safety Banner */}
-        <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-primary-soft/70 border border-primary/20 text-xs text-txt">
-          <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <div className="font-medium">原地无损升级 · 本地数据 100% 保留</div>
-            <div className="text-txt-secondary">
-              更新前自动落盘 SQLite，笔记、待办、导图、插件与壁纸完全保留；下载后自动进行 SHA256 完整性校验。
-            </div>
-          </div>
+        <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-primary/10 border border-primary/20 text-xs text-txt">
+          <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
+          <div className="font-medium">原地无损升级 · 本地数据完整保留</div>
         </div>
 
         {/* Release metadata & notes */}
@@ -210,7 +205,7 @@ export const UpdateModal: React.FC = () => {
         {release && status !== 'ready' && status !== 'installing' && (
           <div className="flex items-center justify-between gap-3 pt-1">
             <span className="text-xs text-txt-secondary">下载线路</span>
-            <div className="inline-flex p-0.5 rounded-xl bg-elevated border border-border">
+            <div className="wb-segment">
               {SOURCE_OPTIONS.map((opt) => {
                 const active = currentSource === opt.id;
                 return (
@@ -219,10 +214,8 @@ export const UpdateModal: React.FC = () => {
                     type="button"
                     disabled={busy}
                     onClick={() => handleSelectSource(opt.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
-                      active
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-txt-secondary hover:text-txt disabled:opacity-50'
+                    className={`wb-segment-item py-1 px-2.5 disabled:opacity-50 ${
+                      active ? 'wb-segment-item-active' : ''
                     }`}
                   >
                     {opt.label}
@@ -239,7 +232,7 @@ export const UpdateModal: React.FC = () => {
             <div className="flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5 font-medium text-txt">
                 <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
-                正在下载（{progress.sourceLabel}）
+                正在下载 · {progress.sourceLabel}
               </span>
               <span className="font-mono font-semibold text-primary tabular-nums">
                 {progress.percent}%
@@ -271,14 +264,9 @@ export const UpdateModal: React.FC = () => {
 
         {/* Ready */}
         {status === 'ready' && (
-          <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-txt">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <div className="font-semibold">新版本已就绪，已通过 SHA256 校验</div>
-              <div className="text-txt-secondary">
-                点击「立即重启并更新」即可自动完成替换并重新打开 DeskSill，所有笔记、待办、导图与插件数据完整保留。
-              </div>
-            </div>
+          <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-txt">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+            <div className="font-semibold">新版本已就绪，已通过 SHA256 校验</div>
           </div>
         )}
 

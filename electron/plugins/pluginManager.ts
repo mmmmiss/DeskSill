@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -29,6 +30,90 @@ const ALLOWED_PERMISSION_SET = new Set<string>(ALLOWED_PERMISSIONS);
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-_]{1,48}$/;
 const RESERVED_IDS = new Set(['__sdk', '__proto__', 'constructor', 'prototype', 'core']);
 const EXAMPLE_IDS = new Set(BUILTIN_EXAMPLE_PLUGINS.map((p) => p.manifest.id));
+const MAX_ZIP_FILES = 200;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
+const MAX_PLUGIN_KV_BYTES = 10 * 1024 * 1024;
+
+const pluginLocks = new Map<string, Promise<unknown>>();
+
+async function withPluginLock<T>(pluginId: string, task: () => Promise<T>): Promise<T> {
+  const prev = pluginLocks.get(pluginId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chain = prev.catch(() => undefined).then(() => current);
+  pluginLocks.set(pluginId, chain);
+  await prev.catch(() => undefined);
+  try {
+    return await task();
+  } finally {
+    release();
+    if (pluginLocks.get(pluginId) === chain) {
+      pluginLocks.delete(pluginId);
+    }
+  }
+}
+
+function swapPluginDirectory(
+  root: string,
+  pluginId: string,
+  tempDir: string,
+  targetDir: string
+): void {
+  const hadTarget = fs.existsSync(targetDir);
+  const backupDir = hadTarget
+    ? resolveSafeSubPath(root, `.bak-${pluginId}-${crypto.randomUUID()}`)
+    : null;
+  let movedToBackup = false;
+  try {
+    if (hadTarget && backupDir) {
+      fs.renameSync(targetDir, backupDir);
+      movedToBackup = true;
+    }
+    fs.renameSync(tempDir, targetDir);
+    if (backupDir && fs.existsSync(backupDir)) {
+      try {
+        fs.rmSync(backupDir, { recursive: true, force: true });
+      } catch {
+        // best-effort cleanup of stale backup
+      }
+    }
+  } catch (err) {
+    if (movedToBackup && backupDir && fs.existsSync(backupDir) && !fs.existsSync(targetDir)) {
+      try {
+        fs.renameSync(backupDir, targetDir);
+      } catch {
+        // best-effort rollback
+      }
+    }
+    throw err;
+  }
+}
+
+function buildInstalledPlugin(manifest: PluginManifest, targetDir: string): InstalledPlugin {
+  const entryKey = manifest.entry || 'index.html';
+  const entryUrl = `workbench-plugin://${manifest.id}/${entryKey}`;
+  let widgetEntryUrl = entryUrl;
+  if (manifest.widget?.entry) {
+    try {
+      const widgetFile = resolveSafeSubPath(targetDir, manifest.widget.entry);
+      if (fs.existsSync(widgetFile)) {
+        widgetEntryUrl = `workbench-plugin://${manifest.id}/${manifest.widget.entry}`;
+      }
+    } catch {
+      // fallback to entryUrl
+    }
+  }
+  return {
+    manifest,
+    enabled: true,
+    dirPath: targetDir,
+    entryUrl,
+    widgetEntryUrl,
+    isExample: EXAMPLE_IDS.has(manifest.id),
+  };
+}
 
 export function validateManifest(
   raw: unknown
@@ -57,10 +142,20 @@ export function validateManifest(
   const icon =
     typeof obj.icon === 'string' && obj.icon.trim() ? obj.icon.trim().slice(0, 8) : '🧩';
 
-  let entry = typeof obj.entry === 'string' && obj.entry.trim() ? obj.entry.trim() : 'index.html';
-  entry = entry.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!entry || entry.includes('..') || !entry.toLowerCase().endsWith('.html')) {
-    return { ok: false, error: 'entry 必须是插件目录内的相对 .html 文件路径（不能包含 ..）' };
+  const rawEntry =
+    typeof obj.entry === 'string' && obj.entry.trim() ? obj.entry.trim() : 'index.html';
+  if (rawEntry.includes(':') || path.isAbsolute(rawEntry)) {
+    return { ok: false, error: 'entry 必须是插件目录内的相对 .html 文件路径' };
+  }
+  const entry = rawEntry.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (
+    !entry ||
+    entry.includes('..') ||
+    entry.includes(':') ||
+    path.isAbsolute(entry) ||
+    !entry.toLowerCase().endsWith('.html')
+  ) {
+    return { ok: false, error: 'entry 必须是插件目录内的相对 .html 文件路径' };
   }
 
   const rawPerms = Array.isArray(obj.permissions) ? obj.permissions : [];
@@ -84,11 +179,23 @@ export function validateManifest(
       if (typeof w.entry !== 'string') {
         return { ok: false, error: 'widget.entry 必须是相对 .html 文件路径' };
       }
-      const cleaned = w.entry.trim().replace(/\\/g, '/').replace(/^\/+/, '');
-      if (cleaned && (cleaned.includes('..') || !cleaned.toLowerCase().endsWith('.html'))) {
-        return { ok: false, error: 'widget.entry 必须是插件目录内的相对 .html 文件路径（不能包含 ..）' };
+      const rawWidgetEntry = w.entry.trim();
+      if (rawWidgetEntry) {
+        if (rawWidgetEntry.includes(':') || path.isAbsolute(rawWidgetEntry)) {
+          return { ok: false, error: 'widget.entry 必须是插件目录内的相对 .html 文件路径' };
+        }
+        const cleaned = rawWidgetEntry.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (
+          !cleaned ||
+          cleaned.includes('..') ||
+          cleaned.includes(':') ||
+          path.isAbsolute(cleaned) ||
+          !cleaned.toLowerCase().endsWith('.html')
+        ) {
+          return { ok: false, error: 'widget.entry 必须是插件目录内的相对 .html 文件路径' };
+        }
+        widgetEntry = cleaned;
       }
-      if (cleaned) widgetEntry = cleaned;
     }
     const defaultSpan: 6 | 12 | undefined =
       w.defaultSpan === 12 ? 12 : w.defaultSpan === 6 ? 6 : undefined;
@@ -131,6 +238,7 @@ export function listInstalledPlugins(
   const disabledSet = new Set(disabledPlugins);
   const entries = fs.readdirSync(root, { withFileTypes: true });
   const results: InstalledPlugin[] = [];
+  const seenIds = new Set<string>();
 
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
@@ -142,24 +250,46 @@ export function listInstalledPlugins(
       const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
       const valid = validateManifest(parsed);
       if (!valid.ok) {
-        results.push({
-          manifest: {
-            id: entry.name,
-            name: entry.name,
-            version: '0.0.0',
-            description: '',
-            icon: '⚠️',
-            entry: 'index.html',
-            permissions: [],
-          },
-          enabled: false,
-          dirPath,
-          entryUrl: '',
-          error: valid.error,
-        });
+        if (!seenIds.has(entry.name)) {
+          seenIds.add(entry.name);
+          results.push({
+            manifest: {
+              id: entry.name,
+              name: entry.name,
+              version: '0.0.0',
+              description: '',
+              icon: '⚠️',
+              entry: 'index.html',
+              permissions: [],
+            },
+            enabled: false,
+            dirPath,
+            entryUrl: '',
+            error: valid.error,
+          });
+        }
         continue;
       }
       const m = valid.manifest;
+      if (m.id !== entry.name) {
+        if (!seenIds.has(entry.name)) {
+          seenIds.add(entry.name);
+          results.push({
+            manifest: {
+              ...m,
+              id: entry.name,
+            },
+            enabled: false,
+            dirPath,
+            entryUrl: '',
+            error: `目录名「${entry.name}」与 manifest.id「${m.id}」不一致`,
+          });
+        }
+        continue;
+      }
+      if (seenIds.has(m.id)) continue;
+      seenIds.add(m.id);
+
       const entryFile = resolveSafeSubPath(dirPath, m.entry || 'index.html');
       const hasEntry = fs.existsSync(entryFile);
       const entryUrl = `workbench-plugin://${m.id}/${m.entry || 'index.html'}`;
@@ -184,21 +314,24 @@ export function listInstalledPlugins(
         error: hasEntry ? undefined : `缺少入口文件：${m.entry || 'index.html'}`,
       });
     } catch (err) {
-      results.push({
-        manifest: {
-          id: entry.name,
-          name: entry.name,
-          version: '0.0.0',
-          description: '',
-          icon: '⚠️',
-          entry: 'index.html',
-          permissions: [],
-        },
-        enabled: false,
-        dirPath,
-        entryUrl: '',
-        error: `manifest.json 解析失败：${err instanceof Error ? err.message : String(err)}`,
-      });
+      if (!seenIds.has(entry.name)) {
+        seenIds.add(entry.name);
+        results.push({
+          manifest: {
+            id: entry.name,
+            name: entry.name,
+            version: '0.0.0',
+            description: '',
+            icon: '⚠️',
+            entry: 'index.html',
+            permissions: [],
+          },
+          enabled: false,
+          dirPath,
+          entryUrl: '',
+          error: `manifest.json 解析失败：${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     }
   }
 
@@ -232,26 +365,28 @@ export function installPluginFromBundle(
     return { ok: false, error: `files 中缺少入口文件 ${entryKey}` };
   }
 
+  if (pluginLocks.has(manifest.id)) {
+    return { ok: false, error: '该插件正在执行安装操作，请稍后重试' };
+  }
+
   const root = getPluginsRoot(workspacePath);
   const targetDir = resolveSafeSubPath(root, manifest.id);
-  const tempDir = resolveSafeSubPath(root, `.tmp-${manifest.id}-${Date.now()}`);
+  const tempDir = resolveSafeSubPath(root, `.tmp-${manifest.id}-${crypto.randomUUID()}`);
   fs.mkdirSync(tempDir, { recursive: true });
 
   try {
+    for (const [relPath, content] of normalizedFiles) {
+      if (relPath.toLowerCase() === 'manifest.json') continue;
+      const dest = resolveSafeSubPath(tempDir, relPath);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, content, 'utf-8');
+    }
     fs.writeFileSync(
       path.join(tempDir, 'manifest.json'),
       JSON.stringify(manifest, null, 2),
       'utf-8'
     );
-    for (const [relPath, content] of normalizedFiles) {
-      const dest = resolveSafeSubPath(tempDir, relPath);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, content, 'utf-8');
-    }
-    if (fs.existsSync(targetDir)) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
-    }
-    fs.renameSync(tempDir, targetDir);
+    swapPluginDirectory(root, manifest.id, tempDir, targetDir);
   } catch (err) {
     fs.rmSync(tempDir, { recursive: true, force: true });
     return { ok: false, error: `写入插件失败：${err instanceof Error ? err.message : String(err)}` };
@@ -259,13 +394,7 @@ export function installPluginFromBundle(
 
   return {
     ok: true,
-    plugin: {
-      manifest,
-      enabled: true,
-      dirPath: targetDir,
-      entryUrl: `workbench-plugin://${manifest.id}/${entryKey}`,
-      isExample: EXAMPLE_IDS.has(manifest.id),
-    },
+    plugin: buildInstalledPlugin(manifest, targetDir),
   };
 }
 
@@ -301,21 +430,54 @@ export function installPluginFromFolder(
   const valid = validateManifest(raw);
   if (!valid.ok) return valid;
   const manifest = valid.manifest;
-  const entryCheck = resolveSafeSubPath(sourceDir, manifest.entry || 'index.html');
+
+  let entryCheck: string;
+  try {
+    entryCheck = resolveSafeSubPath(sourceDir, manifest.entry || 'index.html');
+  } catch (err) {
+    return { ok: false, error: `非法入口路径：${err instanceof Error ? err.message : String(err)}` };
+  }
   if (!fs.existsSync(entryCheck)) {
     return { ok: false, error: `插件目录缺少入口文件：${manifest.entry || 'index.html'}` };
   }
 
+  if (pluginLocks.has(manifest.id)) {
+    return { ok: false, error: '该插件正在执行安装操作，请稍后重试' };
+  }
+
   const root = getPluginsRoot(workspacePath);
-  const targetDir = resolveSafeSubPath(root, manifest.id);
-  if (path.resolve(sourceDir) !== path.resolve(targetDir)) {
-    const tempDir = resolveSafeSubPath(root, `.tmp-${manifest.id}-${Date.now()}`);
+  let targetDir: string;
+  let tempDir: string;
+  try {
+    targetDir = resolveSafeSubPath(root, manifest.id);
+    tempDir = resolveSafeSubPath(root, `.tmp-${manifest.id}-${crypto.randomUUID()}`);
+  } catch (err) {
+    return { ok: false, error: `非法插件目录路径：${err instanceof Error ? err.message : String(err)}` };
+  }
+
+  const resolvedSource = path.resolve(sourceDir);
+  const resolvedTarget = path.resolve(targetDir);
+  const resolvedTemp = path.resolve(tempDir);
+  const isSamePath =
+    process.platform === 'win32'
+      ? resolvedSource.toLowerCase() === resolvedTarget.toLowerCase()
+      : resolvedSource === resolvedTarget;
+
+  if (!isSamePath) {
+    const sourcePrefix = resolvedSource.endsWith(path.sep)
+      ? resolvedSource
+      : resolvedSource + path.sep;
+    const tempInsideSource =
+      process.platform === 'win32'
+        ? resolvedTemp.toLowerCase().startsWith(sourcePrefix.toLowerCase())
+        : resolvedTemp.startsWith(sourcePrefix);
+    if (tempInsideSource) {
+      return { ok: false, error: '不能选择包含插件安装目录的上级目录作为源目录' };
+    }
+
     try {
       copyDirFiltered(sourceDir, tempDir);
-      if (fs.existsSync(targetDir)) {
-        fs.rmSync(targetDir, { recursive: true, force: true });
-      }
-      fs.renameSync(tempDir, targetDir);
+      swapPluginDirectory(root, manifest.id, tempDir, targetDir);
     } catch (err) {
       fs.rmSync(tempDir, { recursive: true, force: true });
       return { ok: false, error: `复制插件目录失败：${err instanceof Error ? err.message : String(err)}` };
@@ -324,19 +486,14 @@ export function installPluginFromFolder(
 
   return {
     ok: true,
-    plugin: {
-      manifest,
-      enabled: true,
-      dirPath: targetDir,
-      entryUrl: `workbench-plugin://${manifest.id}/${manifest.entry || 'index.html'}`,
-      isExample: EXAMPLE_IDS.has(manifest.id),
-    },
+    plugin: buildInstalledPlugin(manifest, targetDir),
   };
 }
 
 export async function installPluginFromZip(
   workspacePath: string,
-  zipFilePath: string
+  zipFilePath: string,
+  options?: { expectedId?: string }
 ): Promise<{ ok: true; plugin: InstalledPlugin } | { ok: false; error: string }> {
   let zip: JSZip;
   try {
@@ -356,7 +513,7 @@ export async function installPluginFromZip(
     }
   }
   if (!manifestKey) {
-    return { ok: false, error: 'ZIP 包根目录（或单层子目录）中未找到 manifest.json' };
+    return { ok: false, error: 'ZIP 包根目录或单层子目录中未找到 manifest.json' };
   }
 
   let rawManifest: unknown;
@@ -369,48 +526,65 @@ export async function installPluginFromZip(
   if (!valid.ok) return valid;
   const manifest = valid.manifest;
 
-  const root = getPluginsRoot(workspacePath);
-  const targetDir = resolveSafeSubPath(root, manifest.id);
-  const tempDir = resolveSafeSubPath(root, `.tmp-${manifest.id}-${Date.now()}`);
-  fs.mkdirSync(tempDir, { recursive: true });
-
-  try {
-    for (const fullName of names) {
-      if (prefix && !fullName.startsWith(prefix)) continue;
-      const rel = prefix ? fullName.slice(prefix.length) : fullName;
-      const cleanRel = rel.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (!cleanRel || cleanRel.includes('..') || cleanRel.startsWith('__MACOSX/')) continue;
-      const dest = resolveSafeSubPath(tempDir, cleanRel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      const content = await zip.files[fullName].async('nodebuffer');
-      fs.writeFileSync(dest, content);
-    }
-
-    const entryFile = resolveSafeSubPath(tempDir, manifest.entry || 'index.html');
-    if (!fs.existsSync(entryFile)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-      return { ok: false, error: `ZIP 内缺少入口文件：${manifest.entry || 'index.html'}` };
-    }
-
-    if (fs.existsSync(targetDir)) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
-    }
-    fs.renameSync(tempDir, targetDir);
-  } catch (err) {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    return { ok: false, error: `解压插件失败：${err instanceof Error ? err.message : String(err)}` };
+  if (options?.expectedId && manifest.id !== options.expectedId) {
+    return {
+      ok: false,
+      error: `下载插件 ID「${manifest.id}」与目录项「${options.expectedId}」不匹配`,
+    };
   }
 
-  return {
-    ok: true,
-    plugin: {
-      manifest,
-      enabled: true,
-      dirPath: targetDir,
-      entryUrl: `workbench-plugin://${manifest.id}/${manifest.entry || 'index.html'}`,
-      isExample: EXAMPLE_IDS.has(manifest.id),
-    },
-  };
+  const extractEntries: Array<{ fullName: string; cleanRel: string }> = [];
+  for (const fullName of names) {
+    if (prefix && !fullName.startsWith(prefix)) continue;
+    const rel = prefix ? fullName.slice(prefix.length) : fullName;
+    const cleanRel = rel.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!cleanRel || cleanRel.startsWith('__MACOSX/')) continue;
+    if (cleanRel.includes('..') || cleanRel.includes(':') || path.isAbsolute(rel)) {
+      return { ok: false, error: `ZIP 内包含非法路径：${rel}` };
+    }
+    extractEntries.push({ fullName, cleanRel });
+    if (extractEntries.length > MAX_ZIP_FILES) {
+      return { ok: false, error: `ZIP 内文件数量超过上限（最多 ${MAX_ZIP_FILES} 个）` };
+    }
+  }
+
+  return withPluginLock(manifest.id, async () => {
+    const root = getPluginsRoot(workspacePath);
+    const targetDir = resolveSafeSubPath(root, manifest.id);
+    const tempDir = resolveSafeSubPath(root, `.tmp-${manifest.id}-${crypto.randomUUID()}`);
+    fs.mkdirSync(tempDir, { recursive: true });
+
+    try {
+      let totalBytes = 0;
+      for (const { fullName, cleanRel } of extractEntries) {
+        const dest = resolveSafeSubPath(tempDir, cleanRel);
+        const content = await zip.files[fullName].async('nodebuffer');
+        totalBytes += content.length;
+        if (totalBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+          fs.rmSync(tempDir, { recursive: true, force: true });
+          return { ok: false as const, error: 'ZIP 解压后总大小超过 25 MB 上限' };
+        }
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, content);
+      }
+
+      const entryFile = resolveSafeSubPath(tempDir, manifest.entry || 'index.html');
+      if (!fs.existsSync(entryFile)) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+        return { ok: false as const, error: `ZIP 内缺少入口文件：${manifest.entry || 'index.html'}` };
+      }
+
+      swapPluginDirectory(root, manifest.id, tempDir, targetDir);
+    } catch (err) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      return { ok: false as const, error: `解压插件失败：${err instanceof Error ? err.message : String(err)}` };
+    }
+
+    return {
+      ok: true as const,
+      plugin: buildInstalledPlugin(manifest, targetDir),
+    };
+  });
 }
 
 export function installExamplePlugin(
@@ -422,17 +596,23 @@ export function installExamplePlugin(
   return installPluginFromBundle(workspacePath, found);
 }
 
-export function uninstallPlugin(workspacePath: string, pluginId: string): void {
+export function uninstallPlugin(
+  workspacePath: string,
+  pluginId: string,
+  options?: { purgeData?: boolean }
+): void {
   if (!PLUGIN_ID_RE.test(pluginId)) return;
   const root = getPluginsRoot(workspacePath);
   const targetDir = resolveSafeSubPath(root, pluginId);
   if (fs.existsSync(targetDir)) {
     fs.rmSync(targetDir, { recursive: true, force: true });
   }
-  try {
-    getDb().run('DELETE FROM plugin_kv WHERE plugin_id = ?', [pluginId]);
-  } catch {
-    // ignore if db not ready in isolated test
+  if (options?.purgeData) {
+    try {
+      getDb().run('DELETE FROM plugin_kv WHERE plugin_id = ?', [pluginId]);
+    } catch {
+      // ignore if db not ready in isolated test
+    }
   }
 }
 
@@ -451,6 +631,9 @@ export function pluginKvGet(pluginId: string, key: string): unknown {
 
 export function pluginKvSet(pluginId: string, key: string, value: unknown): void {
   const json = JSON.stringify(value === undefined ? null : value);
+  if (Buffer.byteLength(json, 'utf8') > MAX_PLUGIN_KV_BYTES) {
+    throw new Error('单条插件存储数据不能超过 10 MB');
+  }
   getDb().run(
     `INSERT OR REPLACE INTO plugin_kv (plugin_id, key, value_json, updated_at)
      VALUES (?, ?, ?, ?)`,

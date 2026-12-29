@@ -8,6 +8,14 @@ function formatDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function isoToLocalDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return formatDate(d);
+}
+
 function addDays(dateStr: string, delta: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
@@ -47,12 +55,16 @@ export function computeCheckinSummary(db: LocalDatabase, today = formatDate(new 
   const focusByDate = new Map<string, number>();
   for (const r of focusRows) focusByDate.set(r.date, Number(r.mins || 0));
 
-  const doneRows = db.all<{ date: string; cnt: number }>(
-    `SELECT substr(completed_at, 1, 10) AS date, COUNT(*) AS cnt
-     FROM todos WHERE status = 'done' AND completed_at IS NOT NULL GROUP BY substr(completed_at, 1, 10)`
+  const doneRows = db.all<{ completed_at: string }>(
+    `SELECT completed_at FROM todos WHERE status = 'done' AND completed_at IS NOT NULL`
   );
   const doneByDate = new Map<string, number>();
-  for (const r of doneRows) doneByDate.set(r.date, Number(r.cnt || 0));
+  for (const r of doneRows) {
+    const localDt = isoToLocalDate(r.completed_at);
+    if (localDt) {
+      doneByDate.set(localDt, (doneByDate.get(localDt) || 0) + 1);
+    }
+  }
 
   // Compute current streak (ending today or yesterday if not checked in yet today)
   let currentStreak = 0;
@@ -135,13 +147,17 @@ export function performCheckIn(
      FROM pomodoro_sessions WHERE mode IN ('focus', 'stopwatch') AND date = ?`,
     [date]
   );
-  const doneRow = db.get<{ cnt: number }>(
-    `SELECT COUNT(*) AS cnt FROM todos WHERE status = 'done' AND substr(completed_at, 1, 10) = ?`,
-    [date]
+  const doneRows = db.all<{ completed_at: string }>(
+    `SELECT completed_at FROM todos WHERE status = 'done' AND completed_at IS NOT NULL`
   );
+  let completedTodos = 0;
+  for (const r of doneRows) {
+    if (isoToLocalDate(r.completed_at) === date) {
+      completedTodos++;
+    }
+  }
 
   const focusMinutes = Number(focusRow?.mins || 0);
-  const completedTodos = Number(doneRow?.cnt || 0);
 
   const existing = db.get<CheckinRow>('SELECT * FROM checkins WHERE date = ?', [date]);
   if (existing) {

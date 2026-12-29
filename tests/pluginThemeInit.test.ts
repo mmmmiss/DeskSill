@@ -90,7 +90,7 @@ describe('plugin theme init injection', () => {
 });
 
 describe('seedExamplePluginsIfNeeded upgrades', () => {
-  it('upgrades legacy StudyDesk 1.0.0 and DeskSill 1.1.0/1.1.1 official examples to 2.0.0', () => {
+  it('upgrades legacy StudyDesk 1.0.0 and DeskSill 1.1.0/1.1.1/2.0.0 official examples to 2.1.0', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desksill-seed-'));
     try {
       const pluginsRoot = path.join(tmpDir, 'plugins');
@@ -136,9 +136,10 @@ describe('seedExamplePluginsIfNeeded upgrades', () => {
           fs.readFileSync(path.join(pluginsRoot, id, 'manifest.json'), 'utf-8')
         );
         const html = fs.readFileSync(path.join(pluginsRoot, id, 'index.html'), 'utf-8');
-        expect(manifest.version).toBe('2.0.0');
+        expect(manifest.version).toBe('2.1.0');
         expect(manifest.author).toBe('DeskSill Official');
         expect(manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
+        expect(html).not.toMatch(/<select\b|<datalist\b|type=["']date["']/i);
         expect(html).toContain('html[data-desksill-mode="widget"]');
         expect(html).toContain('background: var(--bg-card, #ffffff) !important');
         expect(html).not.toContain('transition: all');

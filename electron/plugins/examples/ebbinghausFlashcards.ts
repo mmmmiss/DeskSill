@@ -5,6 +5,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>艾宾浩斯闪卡</title>
   <style>
+    [hidden] { display: none !important; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       min-height: 100%;
@@ -23,7 +24,6 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: var(--border-strong, #d0d5dd); border-radius: 999px; }
     ::-webkit-scrollbar-track { background: var(--bg-app, #f7f8fa); }
-    select option { background: var(--bg-card, #ffffff); color: var(--text-primary, #171a23); }
 
     .wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .card {
@@ -90,7 +90,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
     html.dark .btn-easy { color: #34d399; }
     html.dark .btn-danger { color: #f87171; }
 
-    input, textarea, select {
+    input, textarea {
       width: 100%;
       padding: 8px 11px;
       border-radius: 10px;
@@ -102,7 +102,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       font-family: inherit;
       transition: border-color .14s ease, box-shadow .14s ease;
     }
-    input:focus, textarea:focus, select:focus {
+    input:focus, textarea:focus {
       border-color: var(--accent, #0284c7);
       box-shadow: 0 0 0 3px var(--accent-soft, rgba(2,132,199,.15));
     }
@@ -323,10 +323,35 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       font-size: 11.5px; color: var(--text-muted, #8a94a6); font-weight: 600; white-space: nowrap;
     }
     html[data-desksill-mode="widget"] .fc-w-stat strong { color: var(--accent, #0284c7); font-weight: 700; }
-    html[data-desksill-mode="widget"] .fc-w-deck {
-      width: auto; max-width: 150px; padding: 2px 7px; font-size: 11px; border-radius: 7px;
-      height: 24px; background: var(--bg-elevated, #f2f4f7);
+    .fc-w-dd { position: relative; flex: none; }
+    .fc-w-dd-btn {
+      display: inline-flex; align-items: center; gap: 5px; max-width: 155px; height: 24px;
+      padding: 0 8px; border-radius: 7px; font-size: 11px; font-weight: 600; cursor: pointer;
+      background: var(--bg-elevated, #f2f4f7); color: var(--text-primary, #171a23);
+      border: 1px solid var(--border-subtle, #e6e8ee);
     }
+    .fc-w-dd-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fc-w-dd-menu {
+      position: absolute; right: 0; top: calc(100% + 4px); min-width: 148px; max-height: 165px;
+      overflow-y: auto; z-index: 60; padding: 4px; border-radius: 10px;
+      background: var(--bg-card, #ffffff); border: 1px solid var(--border-subtle, #e6e8ee);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, .16); display: flex; flex-direction: column; gap: 2px;
+    }
+    .fc-w-dd-menu[hidden] { display: none !important; }
+    .fc-w-dd-opt {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 8px; border-radius: 7px; border: 0; background: transparent; cursor: pointer;
+      font-size: 11.5px; color: var(--text-primary, #171a23); text-align: left;
+    }
+    .fc-w-dd-opt:hover { background: var(--bg-hover, #eef1f6); }
+    .fc-w-dd-opt.active { background: var(--accent-soft, #e0f2fe); color: var(--accent, #0284c7); font-weight: 650; }
+    .deck-suggest { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+    .deck-chip {
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; cursor: pointer;
+      border: 1px solid var(--border-subtle, #e6e8ee); background: var(--bg-elevated, #f2f4f7);
+      color: var(--text-secondary, #4b5563);
+    }
+    .deck-chip:hover { border-color: var(--accent, #0284c7); color: var(--accent, #0284c7); }
     html[data-desksill-mode="widget"] .review-card {
       flex: 1; min-height: 0; border: 0; padding: 0; background: transparent;
       border-radius: 0; gap: 6px; display: flex; flex-direction: column;
@@ -370,7 +395,6 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         <div class="fc-logo">🃏</div>
         <div>
           <div class="fc-title">艾宾浩斯记忆闪卡</div>
-          <div class="muted">遗忘曲线排期 · 当轮错卡重练 · 挖空填空 · 笔记双向联动</div>
         </div>
       </div>
       <div class="row-tight">
@@ -383,18 +407,24 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
 
     <div class="fc-w-bar">
       <div class="fc-w-stat" id="wStat">待复习 <strong>0</strong> · 已刷 <strong>0</strong></div>
-      <select class="fc-w-deck" id="wDeckSelect" aria-label="切换卡组"></select>
+      <div class="fc-w-dd" id="wDeckDd">
+        <button class="fc-w-dd-btn" id="wDeckBtn" type="button" aria-label="切换卡组">
+          <span id="wDeckLbl">全部卡组</span>
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="fc-w-dd-menu" id="wDeckMenu" hidden></div>
+      </div>
     </div>
 
     <div class="stats">
       <div class="card stat-card"><div class="muted">今日待复习</div><div class="stat-num accent" id="statDue">0</div></div>
       <div class="card stat-card"><div class="muted">今日已刷</div><div class="stat-num" id="statReviewed">0</div></div>
-      <div class="card stat-card"><div class="muted">已稳固掌握 (≥7天)</div><div class="stat-num ok" id="statMastered">0</div></div>
+      <div class="card stat-card"><div class="muted">已稳固掌握</div><div class="stat-num ok" id="statMastered">0</div></div>
       <div class="card stat-card"><div class="muted">卡片总数</div><div class="stat-num" id="statTotal">0</div></div>
     </div>
 
     <div class="sample-banner" id="sampleBanner" hidden>
-      <span>当前包含内置示例卡片，你可以直接体验刷卡，或一键清空后导入自己的学习内容。</span>
+      <span>内置示例</span>
       <button class="btn btn-sm" id="btnClearSamples" type="button">清空示例</button>
     </div>
 
@@ -424,7 +454,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         <button class="btn btn-easy rate-btn" data-rate="easy" type="button"><span>4 秒答</span><span class="rate-sub" id="subEasy">+4 天</span></button>
       </div>
 
-      <div class="fc-w-foot" id="wFoot">点击卡片或按空格翻面</div>
+      <div class="fc-w-foot" id="wFoot">查看答案</div>
 
       <div class="row fc-kbd-hint" style="justify-content:center;gap:14px;padding-top:2px;">
         <span class="muted"><span class="kbd">Space</span> 翻面</span>
@@ -468,19 +498,19 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         <button class="btn btn-sm" data-close="modalCard" type="button">关闭</button>
       </div>
       <div class="field">
-        <label for="inpDeck">卡组 / 学科</label>
-        <input id="inpDeck" list="deckDatalist" placeholder="如：英语六级 / 计算机网络 / 考研政治" />
-        <datalist id="deckDatalist"></datalist>
+        <label for="inpDeck">卡组</label>
+        <input id="inpDeck" placeholder="如：英语六级 / 计算机网络" />
+        <div class="deck-suggest" id="deckSuggestModal"></div>
       </div>
       <div class="field">
         <div class="row">
-          <label for="inpFront">正面（支持 {{挖空}}、**加粗**、&#96;代码&#96;）</label>
+          <label for="inpFront">正面</label>
           <button class="btn btn-sm btn-soft" id="btnInsertCloze" type="button">插入 {{挖空}}</button>
         </div>
         <textarea id="inpFront" rows="3" placeholder="例如：TCP 三次握手用于同步双方的 {{初始序列号 ISN}}"></textarea>
       </div>
       <div class="field">
-        <label for="inpBack">背面答案 / 补充解析（挖空卡可留空或写拓展解释）</label>
+        <label for="inpBack">背面答案</label>
         <textarea id="inpBack" rows="3" placeholder="填写答案、核心要点或例句…"></textarea>
       </div>
       <div class="row" style="justify-content:flex-end;">
@@ -499,12 +529,13 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       </div>
       <div class="field">
         <label for="bulkDeck">导入到卡组</label>
-        <input id="bulkDeck" list="deckDatalist" placeholder="如：批量导入 / 英语高频词" />
+        <input id="bulkDeck" placeholder="如：批量导入 / 英语高频词" />
+        <div class="deck-suggest" id="deckSuggestBulk"></div>
       </div>
       <div class="field">
-        <label for="bulkText">每行一张，支持「问题 | 答案」、Tab 分隔，或「Q: … / A: …」</label>
+        <label for="bulkText">卡片内容</label>
         <textarea id="bulkText" rows="7" placeholder="abandon | v. 放弃；抛弃&#10;时间复杂度 O(log n) | 典型代表：二分查找&#10;HTTP 404 | 未找到请求资源"></textarea>
-        <div class="muted" id="bulkPreview">已识别 0 张可导入卡片（自动跳过重复正面）</div>
+        <div class="muted" id="bulkPreview">已识别 0 张</div>
       </div>
       <div class="row" style="justify-content:flex-end;">
         <button class="btn" data-close="modalBulk" type="button">取消</button>
@@ -520,7 +551,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         <h3>从 DeskSill 知识笔记提取闪卡</h3>
         <button class="btn btn-sm" data-close="modalNotes" type="button">关闭</button>
       </div>
-      <div class="muted">自动识别笔记中的「## 标题 + 正文」或「Q: / A:」问答对生成记忆卡：</div>
+      <div class="muted">选择笔记</div>
       <div class="note-list" id="notesList"><div class="muted">正在读取笔记…</div></div>
       <div class="muted" id="notesPreview">请选择一篇笔记</div>
       <div class="row" style="justify-content:flex-end;">
@@ -539,11 +570,11 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       </div>
       <div class="row-tight">
         <button class="btn btn-primary" id="btnExportJson" type="button">导出 JSON 完整备份</button>
-        <button class="btn" id="btnExportCsv" type="button">导出 CSV (Anki/Excel)</button>
+        <button class="btn" id="btnExportCsv" type="button">导出 CSV</button>
         <button class="btn" id="btnPickJson" type="button">从 JSON 恢复/合并</button>
         <input id="inpJsonFile" type="file" accept="application/json,.json" hidden />
       </div>
-      <div class="muted" id="backupMsg">JSON 备份保留全部卡片与遗忘曲线进度；CSV 可直接导入 Excel 或 Anki。</div>
+      <div class="muted" id="backupMsg"></div>
     </div>
   </div>
 
@@ -571,6 +602,9 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         activeDeck: 'all',
         dismissedSamples: false
       };
+      var PAGE_SIZE = 60;
+      var pageLimit = PAGE_SIZE;
+      var noteLoadSeq = 0;
       var statusFilter = 'all';
       var searchText = '';
       var flipped = false;
@@ -588,10 +622,24 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         var d = new Date();
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       }
+      function yesterdayStr() {
+        var y = new Date();
+        y.setDate(y.getDate() - 1);
+        return y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+      }
       function startOfToday() {
         var d = new Date();
         d.setHours(0, 0, 0, 0);
         return d.getTime();
+      }
+      function futureDayTimestamp(days) {
+        var d = new Date();
+        d.setHours(0, 0, 0, 0);
+        d.setDate(d.getDate() + days);
+        return d.getTime();
+      }
+      function isCardDue(c, todayStart) {
+        return (c.dueAt || 0) <= todayStart;
       }
       function uid(prefix) {
         return prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -643,16 +691,16 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
           meta.reviewedTodayDate = tk;
           meta.reviewedTodayCount = 0;
         }
+        if (meta.lastStudyDate && meta.lastStudyDate !== tk && meta.lastStudyDate !== yesterdayStr()) {
+          meta.streakDays = 0;
+        }
       }
       function recordReviewStreak() {
         var tk = todayStr();
         checkMetaRollover();
         meta.reviewedTodayCount += 1;
         if (meta.lastStudyDate !== tk) {
-          var y = new Date();
-          y.setDate(y.getDate() - 1);
-          var yStr = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
-          meta.streakDays = meta.lastStudyDate === yStr ? (meta.streakDays || 0) + 1 : 1;
+          meta.streakDays = meta.lastStudyDate === yesterdayStr() ? (meta.streakDays || 0) + 1 : 1;
           meta.lastStudyDate = tk;
         }
       }
@@ -682,21 +730,21 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
 
       function getDecks() {
         var map = {};
-        var now = Date.now();
+        var todayStart = startOfToday();
         cards.forEach(function (c) {
           if (!map[c.deck]) map[c.deck] = { name: c.deck, total: 0, due: 0, mastered: 0 };
           map[c.deck].total += 1;
-          if ((c.dueAt || 0) <= now) map[c.deck].due += 1;
+          if (isCardDue(c, todayStart)) map[c.deck].due += 1;
           if ((c.stage || 0) >= 3) map[c.deck].mastered += 1;
         });
         return Object.keys(map).sort().map(function (k) { return map[k]; });
       }
 
       function getScopedDue() {
-        var now = Date.now();
+        var todayStart = startOfToday();
         return cards.filter(function (c) {
           if (meta.activeDeck !== 'all' && c.deck !== meta.activeDeck) return false;
-          return (c.dueAt || 0) <= now;
+          return isCardDue(c, todayStart);
         });
       }
 
@@ -741,8 +789,8 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
 
       function render() {
         checkMetaRollover();
-        var now = Date.now();
-        var allDue = cards.filter(function (c) { return (c.dueAt || 0) <= now; });
+        var todayStart = startOfToday();
+        var allDue = cards.filter(function (c) { return isCardDue(c, todayStart); });
         var decks = getDecks();
         if (meta.activeDeck !== 'all' && !decks.some(function (d) { return d.name === meta.activeDeck; })) {
           meta.activeDeck = 'all';
@@ -760,15 +808,54 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         var hasSamples = cards.length > 0 && cards.every(isSampleCard) && !meta.dismissedSamples;
         document.getElementById('sampleBanner').hidden = !hasSamples;
 
-        // Deck datalist & widget select
-        document.getElementById('deckDatalist').innerHTML = decks.map(function (d) {
-          return '<option value="' + escapeHtml(d.name) + '"></option>';
+        // Deck quick chips & custom widget dropdown
+        var chipHtml = decks.slice(0, 8).map(function (d) {
+          return '<button type="button" class="deck-chip" data-chip-deck="' + escapeHtml(d.name) + '">' + escapeHtml(d.name) + '</button>';
         }).join('');
-        var wSel = document.getElementById('wDeckSelect');
-        wSel.innerHTML = '<option value="all">全部卡组 (' + allDue.length + ')</option>' + decks.map(function (d) {
-          return '<option value="' + escapeHtml(d.name) + '">' + escapeHtml(d.name) + ' (' + d.due + ')</option>';
-        }).join('');
-        wSel.value = meta.activeDeck;
+        var mSug = document.getElementById('deckSuggestModal');
+        if (mSug) {
+          mSug.innerHTML = chipHtml;
+          mSug.querySelectorAll('[data-chip-deck]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              document.getElementById('inpDeck').value = btn.getAttribute('data-chip-deck') || '';
+            });
+          });
+        }
+        var bSug = document.getElementById('deckSuggestBulk');
+        if (bSug) {
+          bSug.innerHTML = chipHtml;
+          bSug.querySelectorAll('[data-chip-deck]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              document.getElementById('bulkDeck').value = btn.getAttribute('data-chip-deck') || '';
+            });
+          });
+        }
+        var activeDeckObj = decks.find(function (d) { return d.name === meta.activeDeck; });
+        var wDeckLbl = document.getElementById('wDeckLbl');
+        if (wDeckLbl) {
+          wDeckLbl.textContent = meta.activeDeck === 'all'
+            ? ('全部卡组 ' + allDue.length)
+            : (meta.activeDeck + ' ' + (activeDeckObj ? activeDeckObj.due : 0));
+        }
+        var wMenu = document.getElementById('wDeckMenu');
+        if (wMenu) {
+          wMenu.innerHTML =
+            '<button type="button" class="fc-w-dd-opt ' + (meta.activeDeck === 'all' ? 'active' : '') + '" data-wdeck="all"><span>全部卡组</span><span>' + allDue.length + '</span></button>' +
+            decks.map(function (d) {
+              return '<button type="button" class="fc-w-dd-opt ' + (meta.activeDeck === d.name ? 'active' : '') + '" data-wdeck="' + escapeHtml(d.name) + '"><span>' + escapeHtml(d.name) + '</span><span>' + d.due + '</span></button>';
+            }).join('');
+          wMenu.querySelectorAll('[data-wdeck]').forEach(function (opt) {
+            opt.addEventListener('click', function () {
+              meta.activeDeck = opt.getAttribute('data-wdeck') || 'all';
+              wMenu.hidden = true;
+              pageLimit = PAGE_SIZE;
+              practiceMode = false;
+              flipped = false;
+              persist();
+              render();
+            });
+          });
+        }
 
         // Deck pills
         var allPct = cards.length ? Math.round((masteredCount / cards.length) * 100) : 0;
@@ -786,6 +873,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         deckBar.querySelectorAll('[data-deck]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             meta.activeDeck = btn.getAttribute('data-deck') || 'all';
+            pageLimit = PAGE_SIZE;
             practiceMode = false;
             flipped = false;
             persist();
@@ -816,11 +904,11 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
           stage.classList.remove('is-back');
           var emptyAction = cards.length > 0
             ? '<button class="btn btn-sm btn-soft" id="btnStartPractice" type="button" style="margin-top:8px;">随机巩固 5 张</button>'
-            : '<button class="btn btn-sm btn-primary" id="btnEmptyAdd" type="button" style="margin-top:8px;">+ 创建第一张卡片</button>';
-          stage.innerHTML = '<div style="font-weight:700;font-size:15px;">' + (cards.length ? '🎉 当前卡组今日已全部清空！' : '还没有记忆卡片') + '</div>' +
-            '<div class="muted" style="margin-top:4px;">' + (cards.length ? '明天到期再来，或点下方随机巩固不打乱排期' : '点击新建或批量粘贴导入') + '</div>' + emptyAction;
+            : '<button class="btn btn-sm btn-primary" id="btnEmptyAdd" type="button" style="margin-top:8px;">+ 新建卡片</button>';
+          stage.innerHTML = '<div style="font-weight:700;font-size:15px;">' + (cards.length ? '今日待复习已完成' : '暂无卡片') + '</div>' + emptyAction;
           rateBar.hidden = true;
-          wFoot.textContent = cards.length ? '今日已完成 · 可随机巩固' : '点击创建第一张卡片';
+          wFoot.style.display = '';
+          wFoot.textContent = cards.length ? '今日待复习已完成' : '暂无卡片';
           var pBtn = document.getElementById('btnStartPractice');
           if (pBtn) pBtn.addEventListener('click', function (e) { e.stopPropagation(); startPractice(); });
           var aBtn = document.getElementById('btnEmptyAdd');
@@ -833,16 +921,16 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
             stage.classList.remove('is-back');
             stage.innerHTML = '<span class="' + badgeClass + '">' + escapeHtml(badgeText) + '</span>' +
               '<div class="flash-text">' + formatRich(activeCard.front, clozeCard ? 'front' : 'plain') + '</div>' +
-              '<div class="muted fc-stage-tip" style="margin-top:14px;">点击卡片或按 Space 翻面查看答案</div>';
+              '<div class="muted fc-stage-tip" style="margin-top:14px;">查看答案</div>';
             rateBar.hidden = true;
-            wFoot.textContent = '点击卡片翻面';
+            wFoot.textContent = '查看答案';
             wFoot.style.display = '';
           } else {
             stage.classList.add('is-back');
             var mainHtml = clozeCard
               ? '<div class="flash-text">' + formatRich(activeCard.front, 'back') + '</div>' +
                 (activeCard.back ? '<div class="flash-sub">' + formatRich(activeCard.back, 'plain') + '</div>' : '')
-              : '<div class="flash-text">' + formatRich(activeCard.back || '（无背面内容）', 'plain') + '</div>';
+              : '<div class="flash-text">' + formatRich(activeCard.back || '无背面内容', 'plain') + '</div>';
             stage.innerHTML = '<span class="' + badgeClass + '">答案 · ' + escapeHtml(activeCard.deck) + '</span>' + mainHtml;
             rateBar.hidden = false;
             wFoot.style.display = 'none';
@@ -856,7 +944,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         var kw = searchText.trim().toLowerCase();
         var filtered = cards.filter(function (c) {
           if (meta.activeDeck !== 'all' && c.deck !== meta.activeDeck) return false;
-          var isDue = (c.dueAt || 0) <= now;
+          var isDue = isCardDue(c, todayStart);
           var isMastered = (c.stage || 0) >= 3;
           if (statusFilter === 'due' && !isDue) return false;
           if (statusFilter === 'mastered' && !isMastered) return false;
@@ -873,8 +961,11 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         if (!filtered.length) {
           listEl.innerHTML = '<div class="muted" style="text-align:center;padding:22px 0;">没有匹配的卡片</div>';
         } else {
-          listEl.innerHTML = filtered.slice(0, 200).map(function (c) {
-            var daysLeft = Math.max(0, Math.ceil(((c.dueAt || 0) - startOfToday()) / 86400000));
+          var visible = filtered.slice(0, pageLimit);
+          var remaining = filtered.length - visible.length;
+          listEl.innerHTML = visible.map(function (c) {
+            var isDue = isCardDue(c, todayStart);
+            var daysLeft = isDue ? 0 : Math.max(1, Math.round(((c.dueAt || 0) - todayStart) / 86400000));
             var badge = daysLeft === 0
               ? '<span class="tag-due">今日待复习</span>'
               : ((c.stage || 0) >= 3 ? '<span class="tag-master">' + daysLeft + ' 天后</span>' : daysLeft + ' 天后');
@@ -889,7 +980,9 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
                 '<button class="btn btn-sm btn-danger" data-del="' + escapeHtml(c.id) + '" type="button">删</button>' +
               '</div>' +
             '</div>';
-          }).join('');
+          }).join('') + (remaining > 0
+            ? '<div style="text-align:center;padding:6px 0;"><button class="btn btn-sm" id="btnLoadMore" type="button">加载更多 · 剩余 ' + remaining + ' 张</button></div>'
+            : '');
           listEl.querySelectorAll('[data-edit]').forEach(function (b) {
             b.addEventListener('click', function () {
               var id = b.getAttribute('data-edit');
@@ -900,6 +993,13 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
           listEl.querySelectorAll('[data-del]').forEach(function (b) {
             b.addEventListener('click', function () { deleteCard(b.getAttribute('data-del')); });
           });
+          var loadMoreBtn = document.getElementById('btnLoadMore');
+          if (loadMoreBtn) {
+            loadMoreBtn.addEventListener('click', function () {
+              pageLimit += PAGE_SIZE;
+              render();
+            });
+          }
         }
       }
 
@@ -948,7 +1048,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
           toast('已加入本轮重练，2 张后再考', 'info');
         } else {
           updated.stage = calc.nextStage;
-          updated.dueAt = startOfToday() + calc.nextDays * 86400000;
+          updated.dueAt = futureDayTimestamp(calc.nextDays);
           toast('已安排在 ' + calc.nextDays + ' 天后复习', 'success');
         }
 
@@ -1060,7 +1160,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         var parsed = parseBulkText(document.getElementById('bulkText').value);
         var exist = existingFrontSet();
         var fresh = parsed.filter(function (p) { return !exist[p.front.toLowerCase()]; });
-        document.getElementById('bulkPreview').textContent = '已识别 ' + parsed.length + ' 张，其中新增 ' + fresh.length + ' 张（自动跳过重复正面）';
+        document.getElementById('bulkPreview').textContent = '已识别 ' + parsed.length + ' 张，新增 ' + fresh.length + ' 张';
       }
 
       function parseNoteToCards(content) {
@@ -1109,16 +1209,30 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
               '<span class="muted" style="flex:none;">' + escapeHtml(n.folder || '默认') + '</span></button>';
           }).join('');
           listEl.querySelectorAll('[data-nidx]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
+            btn.addEventListener('click', async function () {
               listEl.querySelectorAll('.note-item').forEach(function (x) { x.classList.remove('active'); });
               btn.classList.add('active');
               var note = notes[Number(btn.getAttribute('data-nidx'))];
+              if (!note) return;
+              var seq = ++noteLoadSeq;
               selectedNoteTitle = note.title || '笔记导入';
-              parsedNoteCards = parseNoteToCards(note.content || '');
-              previewEl.textContent = parsedNoteCards.length
-                ? '识别到 ' + parsedNoteCards.length + ' 张卡片，将导入卡组「' + selectedNoteTitle + '」'
-                : '该笔记暂未包含「## 标题 + 正文」或「Q:/A:」问答结构';
-              doBtn.disabled = parsedNoteCards.length === 0;
+              parsedNoteCards = [];
+              doBtn.disabled = true;
+              previewEl.textContent = '正在读取笔记内容…';
+              try {
+                var detail = await window.DeskSill.notes.get(note.path);
+                if (seq !== noteLoadSeq) return;
+                var body = detail && typeof detail.content === 'string' ? detail.content : (note.content || '');
+                parsedNoteCards = parseNoteToCards(body);
+                previewEl.textContent = parsedNoteCards.length
+                  ? '识别到 ' + parsedNoteCards.length + ' 张卡片，将导入卡组「' + selectedNoteTitle + '」'
+                  : '未识别到可提取的卡片';
+                doBtn.disabled = parsedNoteCards.length === 0;
+              } catch (err) {
+                if (seq !== noteLoadSeq) return;
+                previewEl.textContent = '读取笔记内容失败：' + (err && err.message || err);
+                doBtn.disabled = true;
+              }
             });
           });
         } catch (err) {
@@ -1147,12 +1261,17 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       document.querySelectorAll('[data-rate]').forEach(function (btn) {
         btn.addEventListener('click', function () { rateActive(btn.getAttribute('data-rate')); });
       });
-      document.getElementById('wDeckSelect').addEventListener('change', function (e) {
-        meta.activeDeck = e.target.value || 'all';
-        practiceMode = false;
-        flipped = false;
-        persist();
-        render();
+      document.getElementById('wDeckBtn').addEventListener('click', function (e) {
+        e.stopPropagation();
+        var menu = document.getElementById('wDeckMenu');
+        menu.hidden = !menu.hidden;
+      });
+      document.addEventListener('click', function (e) {
+        var dd = document.getElementById('wDeckDd');
+        var menu = document.getElementById('wDeckMenu');
+        if (dd && menu && !menu.hidden && !dd.contains(e.target)) {
+          menu.hidden = true;
+        }
       });
       document.getElementById('btnOpenAdd').addEventListener('click', function () { openCardModal(null); });
       document.getElementById('btnEditActive').addEventListener('click', function () { if (activeCard) openCardModal(activeCard); });
@@ -1170,6 +1289,10 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       document.getElementById('btnClearSamples').addEventListener('click', function () {
         var backup = cards.slice();
         cards = [];
+        flipped = false;
+        sessionRequeue = [];
+        practiceMode = false;
+        practiceQueue = [];
         meta.dismissedSamples = true;
         showUndo('已清空示例卡片', function () { cards = backup; meta.dismissedSamples = false; persist(); render(); });
         persist();
@@ -1218,8 +1341,9 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       });
 
       document.getElementById('btnExportWrongNote').addEventListener('click', async function () {
+        var todayStart = startOfToday();
         var hard = cards.filter(function (c) { return (c.lapses || 0) > 0; });
-        var target = hard.length ? hard : cards.filter(function (c) { return (c.dueAt || 0) <= Date.now(); });
+        var target = hard.length ? hard : cards.filter(function (c) { return isCardDue(c, todayStart); });
         if (!target.length) { toast('暂无易错或待复习卡片', 'info'); return; }
         var title = (hard.length ? '闪卡易错回顾 ' : '闪卡待复习清单 ') + todayStr();
         var body = target.map(function (c, idx) {
@@ -1236,7 +1360,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
       });
 
       document.getElementById('btnExportMenu').addEventListener('click', function () {
-        document.getElementById('backupMsg').textContent = '当前共 ' + cards.length + ' 张卡片；JSON 备份完整保留记忆曲线进度。';
+        document.getElementById('backupMsg').textContent = '当前共 ' + cards.length + ' 张卡片';
         openModal('modalBackup');
       });
       document.getElementById('btnExportJson').addEventListener('click', function () {
@@ -1250,7 +1374,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
           return q(c.front) + ',' + q(c.back) + ',' + q(c.deck);
         }).join('\n');
         triggerDownload('desksill-flashcards-' + todayStr() + '.csv', csv, 'text/csv;charset=utf-8');
-        toast('已导出 CSV（支持 Anki / Excel）', 'success');
+        toast('已导出 CSV', 'success');
       });
       document.getElementById('btnPickJson').addEventListener('click', function () {
         document.getElementById('inpJsonFile').click();
@@ -1262,31 +1386,64 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         reader.onload = function () {
           try {
             var data = JSON.parse(String(reader.result || '{}'));
-            var incoming = Array.isArray(data) ? data : (Array.isArray(data.cards) ? data.cards : []);
+            var incoming = Array.isArray(data) ? data : (data && Array.isArray(data.cards) ? data.cards : []);
             if (!incoming.length) { toast('备份文件中没有找到卡片', 'error'); return; }
-            var exist = existingFrontSet();
+            var existPair = {};
+            var existIds = {};
+            cards.forEach(function (c) {
+              existPair[c.deck.toLowerCase() + '\0' + c.front.toLowerCase()] = true;
+              existIds[c.id] = true;
+            });
             var added = 0;
             incoming.forEach(function (c) {
+              if (!c || typeof c !== 'object') return;
               var nc = normalizeCard(c);
-              if (!nc.front || exist[nc.front.toLowerCase()]) return;
-              exist[nc.front.toLowerCase()] = true;
+              if (!nc.front) return;
+              var pairKey = nc.deck.toLowerCase() + '\0' + nc.front.toLowerCase();
+              if (existPair[pairKey]) return;
+              if (existIds[nc.id]) nc.id = uid('c');
+              existPair[pairKey] = true;
+              existIds[nc.id] = true;
               cards.push(nc);
               added += 1;
             });
+            if (data && !Array.isArray(data) && data.meta && typeof data.meta === 'object' && !Array.isArray(data.meta)) {
+              var im = data.meta;
+              if (typeof im.reviewedTodayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(im.reviewedTodayDate)) {
+                meta.reviewedTodayDate = im.reviewedTodayDate;
+              }
+              if (typeof im.reviewedTodayCount === 'number' && Number.isFinite(im.reviewedTodayCount) && im.reviewedTodayCount >= 0) {
+                meta.reviewedTodayCount = Math.max(meta.reviewedTodayCount || 0, Math.round(im.reviewedTodayCount));
+              }
+              if (typeof im.lastStudyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(im.lastStudyDate)) {
+                if (!meta.lastStudyDate || im.lastStudyDate >= meta.lastStudyDate) {
+                  meta.lastStudyDate = im.lastStudyDate;
+                }
+              }
+              if (typeof im.streakDays === 'number' && Number.isFinite(im.streakDays) && im.streakDays >= 0) {
+                meta.streakDays = Math.max(meta.streakDays || 0, Math.round(im.streakDays));
+              }
+              if (typeof im.dismissedSamples === 'boolean') {
+                meta.dismissedSamples = meta.dismissedSamples || im.dismissedSamples;
+              }
+              checkMetaRollover();
+            }
             persist();
             render();
             closeModal('modalBackup');
             toast('已合并导入 ' + added + ' 张卡片', 'success');
           } catch (err) {
             toast('JSON 解析失败', 'error');
+          } finally {
+            e.target.value = '';
           }
-          e.target.value = '';
         };
         reader.readAsText(file, 'utf-8');
       });
 
       document.getElementById('inpSearch').addEventListener('input', function (e) {
         searchText = e.target.value || '';
+        pageLimit = PAGE_SIZE;
         render();
       });
       document.querySelectorAll('#statusFilter [data-st]').forEach(function (b) {
@@ -1294,6 +1451,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
           document.querySelectorAll('#statusFilter [data-st]').forEach(function (x) { x.classList.remove('active'); });
           b.classList.add('active');
           statusFilter = b.getAttribute('data-st') || 'all';
+          pageLimit = PAGE_SIZE;
           render();
         });
       });
@@ -1322,6 +1480,7 @@ export const FLASHCARDS_HTML = String.raw`<!DOCTYPE html>
         }
         if (isTyping || anyModalOpen()) return;
         if (e.code === 'Space' || e.key === 'Enter') {
+          if (tag === 'button' || tag === 'a') return;
           if (activeCard) { e.preventDefault(); flipped = !flipped; render(); }
           return;
         }

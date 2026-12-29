@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
+import { writeFileAtomicSync } from '../utils/atomicWrite';
 import { MIGRATIONS } from './migrations';
 
 export type SqlRow = Record<string, SqlValue>;
@@ -45,6 +46,9 @@ export class LocalDatabase {
   private filePath: string | null;
   private persistTimer: NodeJS.Timeout | null = null;
   private dirty = false;
+  private inTransactionDepth = 0;
+  private pendingPersistAfterTx = false;
+  private savepointSeq = 0;
 
   private constructor(db: Database, filePath: string | null) {
     this.db = db;
@@ -55,23 +59,37 @@ export class LocalDatabase {
 
   static async open(filePath: string): Promise<LocalDatabase> {
     const SQL = await getSqlJs();
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const resolvedPath = path.resolve(filePath);
+    fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
     let db: Database;
-    if (fs.existsSync(filePath)) {
-      const data = fs.readFileSync(filePath);
+    if (fs.existsSync(resolvedPath)) {
+      const data = fs.readFileSync(resolvedPath);
       db = new SQL.Database(data);
     } else {
       db = new SQL.Database();
     }
-    const instance = new LocalDatabase(db, filePath);
-    instance.persistNow();
-    return instance;
+    try {
+      const instance = new LocalDatabase(db, resolvedPath);
+      instance.persistNow();
+      return instance;
+    } catch (err) {
+      try {
+        db.close();
+      } catch {
+        // ignore close failure
+      }
+      throw err;
+    }
   }
 
   static async openMemory(): Promise<LocalDatabase> {
     const SQL = await getSqlJs();
     const db = new SQL.Database();
     return new LocalDatabase(db, null);
+  }
+
+  getFilePath(): string | null {
+    return this.filePath;
   }
 
   private runMigrations(): void {
@@ -88,12 +106,13 @@ export class LocalDatabase {
 
     for (const migration of MIGRATIONS) {
       if (!applied.has(migration.version)) {
-        this.db.run(migration.sql);
-        this.db.run(
-          'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
-          [migration.version, migration.name, new Date().toISOString()]
-        );
-        this.dirty = true;
+        this.transaction(() => {
+          this.db.run(migration.sql);
+          this.db.run(
+            'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+            [migration.version, migration.name, new Date().toISOString()]
+          );
+        });
       }
     }
   }
@@ -122,7 +141,9 @@ export class LocalDatabase {
     const changesRow = this.get<{ c: number }>('SELECT changes() AS c');
     const idRow = this.get<{ id: number }>('SELECT last_insert_rowid() AS id');
     this.dirty = true;
-    if (immediatePersist) {
+    if (this.inTransactionDepth > 0) {
+      this.pendingPersistAfterTx = true;
+    } else if (immediatePersist) {
       this.persistNow();
     } else {
       this.schedulePersist();
@@ -136,25 +157,63 @@ export class LocalDatabase {
   exec(sql: string): void {
     this.db.run(sql);
     this.dirty = true;
-    this.persistNow();
+    if (this.inTransactionDepth > 0) {
+      this.pendingPersistAfterTx = true;
+    } else {
+      this.persistNow();
+    }
   }
 
   transaction<T>(fn: () => T): T {
-    this.db.run('BEGIN TRANSACTION;');
+    const isNested = this.inTransactionDepth > 0;
+    const spName = isNested ? `sp_${++this.savepointSeq}` : '';
+    if (isNested) {
+      this.db.run(`SAVEPOINT ${spName};`);
+    } else {
+      this.db.run('BEGIN TRANSACTION;');
+    }
+    this.inTransactionDepth++;
     try {
       const result = fn();
-      this.db.run('COMMIT;');
+      if (isNested) {
+        this.db.run(`RELEASE SAVEPOINT ${spName};`);
+      } else {
+        this.db.run('COMMIT;');
+      }
+      this.inTransactionDepth--;
       this.dirty = true;
-      this.persistNow();
+      if (this.inTransactionDepth === 0) {
+        this.pendingPersistAfterTx = false;
+        this.persistNow();
+      } else {
+        this.pendingPersistAfterTx = true;
+      }
       return result;
     } catch (err) {
-      this.db.run('ROLLBACK;');
+      this.inTransactionDepth = Math.max(0, this.inTransactionDepth - 1);
+      try {
+        if (isNested) {
+          this.db.run(`ROLLBACK TO SAVEPOINT ${spName};`);
+          this.db.run(`RELEASE SAVEPOINT ${spName};`);
+        } else {
+          this.db.run('ROLLBACK;');
+        }
+      } catch {
+        // Never mask original error if SQLite already aborted the transaction
+      }
+      if (this.inTransactionDepth === 0) {
+        this.pendingPersistAfterTx = false;
+      }
       throw err;
     }
   }
 
   private schedulePersist(): void {
     if (!this.filePath) return;
+    if (this.inTransactionDepth > 0) {
+      this.pendingPersistAfterTx = true;
+      return;
+    }
     if (this.persistTimer) return;
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
@@ -164,38 +223,54 @@ export class LocalDatabase {
 
   persistNow(): void {
     if (!this.filePath) return;
-    if (!this.dirty && fs.existsSync(this.filePath)) return;
-    const data = Buffer.from(this.db.export());
-    const dir = path.dirname(this.filePath);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = `${this.filePath}.tmp`;
-    fs.writeFileSync(tmpPath, data);
-    fs.renameSync(tmpPath, this.filePath);
-    this.dirty = false;
-  }
-
-  close(): void {
+    if (this.inTransactionDepth > 0) {
+      this.pendingPersistAfterTx = true;
+      return;
+    }
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
     }
-    if (this.dirty) {
-      this.persistNow();
+    if (!this.dirty && !this.pendingPersistAfterTx && fs.existsSync(this.filePath)) return;
+    const data = Buffer.from(this.db.export());
+    writeFileAtomicSync(this.filePath, data);
+    this.dirty = false;
+    this.pendingPersistAfterTx = false;
+  }
+
+  close(persist = true): void {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
     }
-    this.db.close();
+    try {
+      if (persist && (this.dirty || this.pendingPersistAfterTx) && this.inTransactionDepth === 0) {
+        this.persistNow();
+      }
+    } catch (err) {
+      console.error('[LocalDatabase] Failed to persist database on close:', err);
+    } finally {
+      this.db.close();
+    }
   }
 }
 
 let activeDb: LocalDatabase | null = null;
 
 export async function initDatabase(workspacePath: string): Promise<LocalDatabase> {
-  if (activeDb) {
-    activeDb.close();
-    activeDb = null;
+  const dbPath = path.resolve(path.join(workspacePath, '.workbench', 'workbench.sqlite'));
+  const nextDb = await LocalDatabase.open(dbPath);
+  const prevDb = activeDb;
+  activeDb = nextDb;
+  if (prevDb) {
+    try {
+      const sameFile = prevDb.getFilePath() === dbPath;
+      prevDb.close(!sameFile);
+    } catch (err) {
+      console.error('[LocalDatabase] Failed to close previous database:', err);
+    }
   }
-  const dbPath = path.join(workspacePath, '.workbench', 'workbench.sqlite');
-  activeDb = await LocalDatabase.open(dbPath);
-  return activeDb;
+  return nextDb;
 }
 
 export function getDb(): LocalDatabase {

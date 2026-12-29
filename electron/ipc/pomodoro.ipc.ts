@@ -24,7 +24,10 @@ export function registerPomodoroIpc(): void {
       }
     ) => {
       const db = getDb();
-      const date = formatDate(new Date(payload.ended_at || Date.now()));
+      const parsedEnd = payload.ended_at ? new Date(payload.ended_at) : new Date();
+      const validEnd = Number.isNaN(parsedEnd.getTime()) ? new Date() : parsedEnd;
+      const date = formatDate(validEnd);
+      const safeEndedAt = validEnd.toISOString();
       const safeDuration = Number.isFinite(Number(payload.duration_seconds))
         ? Math.max(0, Math.round(Number(payload.duration_seconds)))
         : 0;
@@ -47,7 +50,7 @@ export function registerPomodoroIpc(): void {
           payload.mode || 'focus',
           safeDuration,
           payload.started_at,
-          payload.ended_at,
+          safeEndedAt,
           date,
           payload.completed ? 1 : 0,
         ],
@@ -100,7 +103,54 @@ export function registerPomodoroIpc(): void {
   });
 
   ipcMain.handle('pomodoro:deleteSession', (_e, id: number) => {
-    getDb().run('DELETE FROM pomodoro_sessions WHERE id = ?', [id], true);
+    const db = getDb();
+    db.transaction(() => {
+      const session = db.get<{
+        id: number;
+        todo_id: number | null;
+        mode: string;
+        duration_seconds: number;
+        date: string;
+        completed: number;
+      }>('SELECT id, todo_id, mode, duration_seconds, date, completed FROM pomodoro_sessions WHERE id = ?', [
+        id,
+      ]);
+      if (!session) return;
+
+      db.run('DELETE FROM pomodoro_sessions WHERE id = ?', [id]);
+
+      if (session.mode === 'focus' || session.mode === 'stopwatch') {
+        if (session.todo_id) {
+          const agg = db.get<{ cnt: number; secs: number }>(
+            `SELECT
+               COALESCE(SUM(CASE WHEN mode = 'focus' AND completed = 1 THEN 1 ELSE 0 END), 0) AS cnt,
+               COALESCE(SUM(duration_seconds), 0) AS secs
+             FROM pomodoro_sessions
+             WHERE todo_id = ? AND mode IN ('focus', 'stopwatch')`,
+            [session.todo_id]
+          );
+          db.run(
+            `UPDATE todos SET actual_pomodoros = ?, actual_minutes = ?, updated_at = ? WHERE id = ?`,
+            [
+              Number(agg?.cnt || 0),
+              Math.max(0, Math.round(Number(agg?.secs || 0) / 60)),
+              new Date().toISOString(),
+              session.todo_id,
+            ]
+          );
+        }
+        const dayAgg = db.get<{ secs: number }>(
+          `SELECT COALESCE(SUM(duration_seconds), 0) AS secs
+           FROM pomodoro_sessions
+           WHERE date = ? AND mode IN ('focus', 'stopwatch')`,
+          [session.date]
+        );
+        db.run('UPDATE checkins SET focus_minutes = ? WHERE date = ?', [
+          Math.max(0, Math.round(Number(dayAgg?.secs || 0) / 60)),
+          session.date,
+        ]);
+      }
+    });
   });
 
   ipcMain.handle('pomodoro:getStats', () => {

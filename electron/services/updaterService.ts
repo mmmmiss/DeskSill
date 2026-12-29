@@ -14,6 +14,7 @@ import {
   GITHUB_API_LATEST_URL,
   GITHUB_LATEST_JSON_URL,
   GITHUB_RELEASES_PAGE_URL,
+  SHA256_RE,
   UPDATE_CHECK_COOLDOWN_MS,
   UPDATE_CHECK_INTERVAL_MS,
   buildCandidateDownloadUrls,
@@ -82,6 +83,7 @@ export class UpdaterService {
   private startupTimer: NodeJS.Timeout | null = null;
   private intervalTimer: NodeJS.Timeout | null = null;
   private downloadAbort: AbortController | null = null;
+  private downloadGeneration = 0;
   private cancelRequested = false;
 
   constructor(options: UpdaterServiceOptions) {
@@ -157,6 +159,7 @@ export class UpdaterService {
       this.intervalTimer = null;
     }
     if (this.downloadAbort) {
+      this.downloadGeneration++;
       this.cancelRequested = true;
       this.downloadAbort.abort();
       this.downloadAbort = null;
@@ -206,9 +209,35 @@ export class UpdaterService {
                     sums.get(parsed.release.asset.name) ??
                     sums.get(parsed.release.asset.name.toLowerCase()) ??
                     null;
-                  if (expected) {
-                    parsed.release.asset.sha256 = expected;
+                  if (expected && SHA256_RE.test(expected)) {
+                    parsed.release.asset.sha256 = expected.toLowerCase();
+                    break;
                   }
+                }
+              } catch {
+                // try next candidate
+              }
+            }
+          }
+          // If SHA256SUMS.txt mirrors failed to yield a valid hash, try enriching from latest.json
+          if (!parsed.release.asset.sha256 || !SHA256_RE.test(parsed.release.asset.sha256)) {
+            const manifestCandidates = buildCandidateDownloadUrls(GITHUB_LATEST_JSON_URL, source);
+            for (const cand of manifestCandidates) {
+              try {
+                const res = await this.fetchWithTimeout(cand.url, 8_000, {
+                  Accept: 'application/json',
+                });
+                if (!res.ok) continue;
+                const manifestJson = await res.json();
+                const manifest = parseLatestJsonPayload(manifestJson, this.installKind);
+                if (
+                  manifest &&
+                  manifest.version === parsed.release.version &&
+                  manifest.asset.name.toLowerCase() === parsed.release.asset.name.toLowerCase() &&
+                  manifest.asset.sha256 &&
+                  SHA256_RE.test(manifest.asset.sha256)
+                ) {
+                  parsed.release.asset.sha256 = manifest.asset.sha256.toLowerCase();
                   break;
                 }
               } catch {
@@ -306,17 +335,17 @@ export class UpdaterService {
         );
       }
 
-      // Reuse already-downloaded file if still valid
-      const ext = path.extname(release.asset.name) || '.exe';
+      // Reuse already-downloaded file only if valid and SHA-256 verified
+      const safeVersion = isSafeSemver(release.version) ? normalizeVersion(release.version) : 'latest';
+      const ext = path.extname(release.asset.name).toLowerCase() || '.exe';
       const cachedPath = path.join(
         this.getUpdaterTempDir(),
-        `DeskSill-${normalizeVersion(release.version)}${ext}`
+        `DeskSill-${safeVersion}-${this.installKind}${ext}`
       );
-      if (fs.existsSync(cachedPath)) {
+      if (fs.existsSync(cachedPath) && release.asset.sha256 && SHA256_RE.test(release.asset.sha256)) {
         try {
           const stat = fs.statSync(cachedPath);
           const hashOk =
-            !release.asset.sha256 ||
             (await computeFileSha256(cachedPath)) === release.asset.sha256.toLowerCase();
           if (stat.size >= MIN_VALID_PACKAGE_BYTES && verifyFileMagicBytes(cachedPath, ext) && hashOk) {
             return this.setState({
@@ -376,11 +405,19 @@ export class UpdaterService {
       updateConfig({ updates: { ...cfg, downloadSource: options.source } });
     }
 
+    // Fail closed if release metadata does not carry a valid SHA-256 digest
+    if (!release.asset.sha256 || !SHA256_RE.test(release.asset.sha256)) {
+      return this.setState({
+        status: 'error',
+        progress: null,
+        error: '未获取到发布校验值（SHA-256），已中止安装以保护安全',
+      });
+    }
+
     const safeVersion = isSafeSemver(release.version) ? normalizeVersion(release.version) : 'latest';
     const ext = path.extname(release.asset.name).toLowerCase() || '.exe';
     const tempDir = this.getUpdaterTempDir();
-    const targetPath = path.join(tempDir, `DeskSill-${safeVersion}${ext}`);
-    const partPath = `${targetPath}.part`;
+    const targetPath = path.join(tempDir, `DeskSill-${safeVersion}-${this.installKind}${ext}`);
 
     const candidates = buildCandidateDownloadUrls(release.asset.downloadUrl, effectiveSource);
     if (candidates.length === 0) {
@@ -390,6 +427,8 @@ export class UpdaterService {
       });
     }
 
+    const gen = ++this.downloadGeneration;
+    const partPath = `${targetPath}.${gen}.part`;
     this.cancelRequested = false;
     this.setState({
       status: 'downloading',
@@ -408,7 +447,7 @@ export class UpdaterService {
     let downloadSucceeded = false;
 
     for (const candidate of candidates) {
-      if (this.cancelRequested) break;
+      if (this.cancelRequested || gen !== this.downloadGeneration) break;
       removeFileQuietly(partPath);
       const controller = new AbortController();
       this.downloadAbort = controller;
@@ -435,7 +474,9 @@ export class UpdaterService {
       };
 
       let writeStream: fs.WriteStream | null = null;
+      let streamError: Error | null = null;
       try {
+        if (gen !== this.downloadGeneration) break;
         this.setState({
           progress: {
             percent: 0,
@@ -457,6 +498,7 @@ export class UpdaterService {
           connectTimer = null;
         }
 
+        if (gen !== this.downloadGeneration) break;
         if (!res.ok || !res.body) {
           lastError = `${candidate.label} 返回异常状态 (${res.status})`;
           continue;
@@ -467,6 +509,15 @@ export class UpdaterService {
           headerLen > 0 ? headerLen : release.asset.size > 0 ? release.asset.size : 0;
 
         writeStream = fs.createWriteStream(partPath);
+        writeStream.on('error', (err) => {
+          streamError = err;
+          try {
+            controller.abort();
+          } catch {
+            // ignore
+          }
+        });
+
         const reader = res.body.getReader();
         let transferredBytes = 0;
         const startTime = Date.now();
@@ -474,8 +525,18 @@ export class UpdaterService {
 
         resetStallTimer();
         while (true) {
+          if (streamError) throw streamError;
+          if (gen !== this.downloadGeneration) {
+            try {
+              await reader.cancel();
+            } catch {
+              // ignore
+            }
+            break;
+          }
           const { done, value } = await reader.read();
           if (done) break;
+          if (streamError) throw streamError;
           if (!value || value.byteLength === 0) continue;
           resetStallTimer();
           transferredBytes += value.byteLength;
@@ -483,6 +544,10 @@ export class UpdaterService {
           const canContinue = writeStream.write(Buffer.from(value));
           if (!canContinue) {
             await new Promise<void>((resolve, reject) => {
+              if (streamError) {
+                reject(streamError);
+                return;
+              }
               const onDrain = () => {
                 writeStream?.off('error', onErr);
                 resolve();
@@ -496,6 +561,7 @@ export class UpdaterService {
             });
           }
 
+          if (gen !== this.downloadGeneration) break;
           const now = Date.now();
           if (now - lastEmitTime >= 150) {
             lastEmitTime = now;
@@ -514,7 +580,23 @@ export class UpdaterService {
           }
         }
 
+        if (gen !== this.downloadGeneration) {
+          try {
+            writeStream.destroy();
+          } catch {
+            // ignore
+          }
+          writeStream = null;
+          removeFileQuietly(partPath);
+          break;
+        }
+        if (streamError) throw streamError;
+
         await new Promise<void>((resolve, reject) => {
+          if (streamError) {
+            reject(streamError);
+            return;
+          }
           writeStream!.once('finish', () => resolve());
           writeStream!.once('error', (err) => reject(err));
           writeStream!.end();
@@ -522,6 +604,10 @@ export class UpdaterService {
         writeStream = null;
 
         clearTimers();
+        if (gen !== this.downloadGeneration) {
+          removeFileQuietly(partPath);
+          break;
+        }
         if (fs.existsSync(targetPath)) {
           fs.unlinkSync(targetPath);
         }
@@ -536,15 +622,27 @@ export class UpdaterService {
           } catch {
             // ignore
           }
+          writeStream = null;
         }
         removeFileQuietly(partPath);
+        if (gen !== this.downloadGeneration) {
+          return this.getState();
+        }
         if (this.cancelRequested) break;
-        const msg = err instanceof Error ? err.message : '网络中断';
+        const effectiveErr = streamError || err;
+        const msg = effectiveErr instanceof Error ? effectiveErr.message : '网络中断';
         lastError = `${candidate.label} 下载中断（${msg}）`;
       } finally {
         clearTimers();
-        this.downloadAbort = null;
+        if (gen === this.downloadGeneration && this.downloadAbort === controller) {
+          this.downloadAbort = null;
+        }
       }
+    }
+
+    if (gen !== this.downloadGeneration) {
+      removeFileQuietly(partPath);
+      return this.getState();
     }
 
     if (this.cancelRequested) {
@@ -589,16 +687,26 @@ export class UpdaterService {
         });
       }
 
-      if (release.asset.sha256) {
-        const actualHash = await computeFileSha256(targetPath);
-        if (actualHash !== release.asset.sha256.toLowerCase()) {
-          removeFileQuietly(targetPath);
-          return this.setState({
-            status: 'error',
-            progress: null,
-            error: '文件完整性校验失败（SHA256 不匹配），已自动清理，请切换线路重试。',
-          });
-        }
+      if (!release.asset.sha256 || !SHA256_RE.test(release.asset.sha256)) {
+        removeFileQuietly(targetPath);
+        return this.setState({
+          status: 'error',
+          progress: null,
+          error: '未获取到发布校验值（SHA-256），已中止安装以保护安全',
+        });
+      }
+
+      const actualHash = await computeFileSha256(targetPath);
+      if (gen !== this.downloadGeneration) {
+        return this.getState();
+      }
+      if (actualHash !== release.asset.sha256.toLowerCase()) {
+        removeFileQuietly(targetPath);
+        return this.setState({
+          status: 'error',
+          progress: null,
+          error: '文件完整性校验失败（SHA256 不匹配），已自动清理，请切换线路重试。',
+        });
       }
 
       return this.setState({
@@ -608,6 +716,9 @@ export class UpdaterService {
         error: null,
       });
     } catch {
+      if (gen !== this.downloadGeneration) {
+        return this.getState();
+      }
       removeFileQuietly(targetPath);
       return this.setState({
         status: 'error',
@@ -618,8 +729,12 @@ export class UpdaterService {
   }
 
   cancelDownload(): UpdateState {
+    if (this.state.status !== 'downloading') {
+      return this.getState();
+    }
+    this.downloadGeneration++;
+    this.cancelRequested = true;
     if (this.downloadAbort) {
-      this.cancelRequested = true;
       this.downloadAbort.abort();
       this.downloadAbort = null;
     }
@@ -792,6 +907,7 @@ export class UpdaterService {
         '$src = $env:DESKSILL_UPD_SRC',
         '$dir = $env:DESKSILL_UPD_DIR',
         '$stage = $env:DESKSILL_UPD_STAGE',
+        '$bak = "$stage-bak"',
         '$launch = $env:DESKSILL_UPD_LAUNCH',
         'for ($i = 0; $i -lt 50; $i++) {',
         '  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }',
@@ -799,7 +915,9 @@ export class UpdaterService {
         '}',
         'Start-Sleep -Milliseconds 500',
         'if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }',
-        'New-Item -ItemType Directory -Path $stage -Force | Out-Null',
+        'if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue }',
+        '[System.IO.Directory]::CreateDirectory($stage) | Out-Null',
+        '[System.IO.Directory]::CreateDirectory($bak) | Out-Null',
         '$extracted = $false',
         'try {',
         '  & tar.exe -xf $src -C $stage 2>$null',
@@ -808,10 +926,62 @@ export class UpdaterService {
         'if (-not $extracted) {',
         '  Expand-Archive -LiteralPath $src -DestinationPath $stage -Force',
         '}',
-        'Copy-Item -Path (Join-Path $stage "*") -Destination $dir -Recurse -Force',
-        'Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
-        'Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue',
-        'if ($launch -and (Test-Path -LiteralPath $launch)) { Start-Process -FilePath $launch }',
+        '$payloadRoot = $stage',
+        '$stageItems = @(Get-ChildItem -LiteralPath $stage -Force)',
+        'if ($stageItems.Count -eq 1 -and $stageItems[0].PSIsContainer) {',
+        '  $innerExe = Join-Path $stageItems[0].FullName (Split-Path -Leaf $launch)',
+        '  if (Test-Path -LiteralPath $innerExe) { $payloadRoot = $stageItems[0].FullName }',
+        '}',
+        '$files = @(Get-ChildItem -LiteralPath $payloadRoot -Recurse -File -Force)',
+        '$copied = New-Object System.Collections.Generic.List[string]',
+        'try {',
+        '  foreach ($f in $files) {',
+        '    $rel = $f.FullName.Substring($payloadRoot.Length).TrimStart("\\", "/")',
+        '    $destFile = Join-Path $dir $rel',
+        '    $destParent = Split-Path -Parent $destFile',
+        '    if (-not (Test-Path -LiteralPath $destParent)) {',
+        '      [System.IO.Directory]::CreateDirectory($destParent) | Out-Null',
+        '    }',
+        '    if (Test-Path -LiteralPath $destFile) {',
+        '      $bakFile = Join-Path $bak $rel',
+        '      $bakParent = Split-Path -Parent $bakFile',
+        '      if (-not (Test-Path -LiteralPath $bakParent)) {',
+        '        [System.IO.Directory]::CreateDirectory($bakParent) | Out-Null',
+        '      }',
+        '      Copy-Item -LiteralPath $destFile -Destination $bakFile -Force',
+        '    }',
+        '    $written = $false',
+        '    for ($attempt = 0; $attempt -lt 30; $attempt++) {',
+        '      try {',
+        '        Copy-Item -LiteralPath $f.FullName -Destination $destFile -Force',
+        '        $written = $true',
+        '        break',
+        '      } catch {',
+        '        Start-Sleep -Milliseconds 300',
+        '      }',
+        '    }',
+        '    if (-not $written) { throw "Failed to replace $rel" }',
+        '    $copied.Add($rel)',
+        '  }',
+        '  Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue',
+        '  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
+        '  Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue',
+        '  if ($launch -and (Test-Path -LiteralPath $launch)) { Start-Process -FilePath $launch }',
+        '} catch {',
+        '  foreach ($rel in $copied) {',
+        '    $destFile = Join-Path $dir $rel',
+        '    $bakFile = Join-Path $bak $rel',
+        '    if (Test-Path -LiteralPath $bakFile) {',
+        '      Copy-Item -LiteralPath $bakFile -Destination $destFile -Force -ErrorAction SilentlyContinue',
+        '    } else {',
+        '      Remove-Item -LiteralPath $destFile -Force -ErrorAction SilentlyContinue',
+        '    }',
+        '  }',
+        '  Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue',
+        '  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue',
+        '  if ($launch -and (Test-Path -LiteralPath $launch)) { Start-Process -FilePath $launch -ErrorAction SilentlyContinue }',
+        '  exit 1',
+        '}',
       ].join('\r\n');
       fs.writeFileSync(scriptPath, psScript, 'utf-8');
 

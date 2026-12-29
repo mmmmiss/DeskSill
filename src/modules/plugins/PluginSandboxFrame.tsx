@@ -105,7 +105,11 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
 
   // Handle postMessage RPC bridge from sandboxed plugin iframe
   useEffect(() => {
+    let disposed = false;
     const perms = new Set<PluginPermission>(plugin.manifest.permissions || []);
+
+    const isActiveSource = (sourceWin: MessageEventSource | null) =>
+      !disposed && Boolean(sourceWin) && iframeRef.current?.contentWindow === sourceWin;
 
     const requirePerm = (p: PluginPermission) => {
       if (!perms.has(p)) {
@@ -113,7 +117,14 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
       }
     };
 
-    const reply = (id: string, ok: boolean, data?: unknown, error?: string) => {
+    const reply = (
+      sourceWin: MessageEventSource | null,
+      id: string,
+      ok: boolean,
+      data?: unknown,
+      error?: string
+    ) => {
+      if (!isActiveSource(sourceWin)) return;
       iframeRef.current?.contentWindow?.postMessage(
         { __desksill: true, __studydesk: true, type: 'response', id, ok, data, error },
         '*'
@@ -121,7 +132,8 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
     };
 
     const onMessage = async (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow) return;
+      const sourceWin = event.source;
+      if (!isActiveSource(sourceWin)) return;
       const msg = event.data;
       if (!msg || (!msg.__desksill && !msg.__studydesk)) return;
 
@@ -161,6 +173,7 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
             break;
           case 'toast':
             requirePerm('toast');
+            if (!isActiveSource(sourceWin)) return;
             pushToast(
               String(params.message || ''),
               params.kind === 'success' || params.kind === 'error' ? params.kind : 'info'
@@ -183,6 +196,7 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
               estimated_pomodoros:
                 typeof params.estimated_pomodoros === 'number' ? params.estimated_pomodoros : 1,
             });
+            if (!isActiveSource(sourceWin)) return;
             bumpTodos();
             data = created;
             break;
@@ -191,6 +205,15 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
             requirePerm('notes:read');
             data = await window.workbenchAPI.notes.list();
             break;
+          case 'notes.get': {
+            requirePerm('notes:read');
+            const notePath = String(params.path || '').trim();
+            if (!notePath) {
+              throw new Error('notes.get 需要提供笔记路径 path');
+            }
+            data = await window.workbenchAPI.notes.get(notePath);
+            break;
+          }
           case 'notes.create': {
             requirePerm('notes:write');
             const note = await window.workbenchAPI.notes.create({
@@ -199,6 +222,7 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
               tags: Array.isArray(params.tags) ? params.tags.map(String) : ['插件'],
               content: String(params.content || ''),
             });
+            if (!isActiveSource(sourceWin)) return;
             bumpNotes();
             data = note;
             break;
@@ -225,22 +249,41 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
             requirePerm('checkin:read');
             data = await window.workbenchAPI.checkin.getSummary();
             break;
-          case 'navigate':
+          case 'navigate': {
             requirePerm('navigate');
-            setActiveModule(String(params.moduleId || 'dashboard') as ModuleId);
+            const targetId = String(params.moduleId || 'dashboard').trim();
+            const appState = useAppStore.getState();
+            const alwaysAllowed = new Set(['dashboard', 'plugins', 'settings']);
+            const enabledBuiltins = new Set<string>(appState.config?.enabledModules || []);
+            let allowed = alwaysAllowed.has(targetId) || enabledBuiltins.has(targetId);
+            if (!allowed && targetId.startsWith('plugin:')) {
+              const targetPluginId = targetId.slice('plugin:'.length);
+              allowed = appState.plugins.some(
+                (p) => p.manifest.id === targetPluginId && p.enabled && !p.error
+              );
+            }
+            if (!allowed) {
+              throw new Error(`目标模块不可用或已停用：${targetId}`);
+            }
+            if (!isActiveSource(sourceWin)) return;
+            setActiveModule(targetId as ModuleId);
             data = true;
             break;
+          }
           default:
             throw new Error(`未知 SDK 方法：${method}`);
         }
-        reply(id, true, data);
+        reply(sourceWin, id, true, data);
       } catch (err) {
-        reply(id, false, undefined, err instanceof Error ? err.message : String(err));
+        reply(sourceWin, id, false, undefined, err instanceof Error ? err.message : String(err));
       }
     };
 
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      disposed = true;
+      window.removeEventListener('message', onMessage);
+    };
   }, [plugin, pluginId, sendTheme, markReady, pushToast, bumpTodos, bumpNotes, setActiveModule]);
 
   const bgClass = isWidget ? 'bg-card' : 'bg-app';
@@ -253,7 +296,7 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
           ref={iframeRef}
           title={plugin.manifest.name}
           src={iframeSrc}
-          sandbox="allow-scripts allow-forms allow-modals allow-downloads"
+          sandbox="allow-scripts allow-forms allow-downloads"
           style={{ colorScheme: effectiveTheme }}
           onLoad={() => {
             sendTheme();

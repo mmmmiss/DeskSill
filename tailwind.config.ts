@@ -17,16 +17,16 @@ export default {
         primary: {
           DEFAULT: 'rgb(var(--accent-rgb) / <alpha-value>)',
           hover: 'var(--accent-hover)',
-          soft: 'var(--accent-soft)',
+          soft: 'color-mix(in srgb, var(--accent-soft) calc(<alpha-value> * 100%), transparent)',
         },
         txt: {
           DEFAULT: 'var(--text-primary)',
           secondary: 'var(--text-secondary)',
-          muted: 'var(--text-muted)',
+          muted: 'rgb(var(--text-muted-rgb) / <alpha-value>)',
         },
-        success: 'var(--success)',
-        warning: 'var(--warning)',
-        danger: 'var(--danger)',
+        success: 'rgb(var(--success-rgb) / <alpha-value>)',
+        warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
+        danger: 'rgb(var(--danger-rgb) / <alpha-value>)',
       },
       fontFamily: {
         sans: [

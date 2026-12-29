@@ -93,17 +93,19 @@ export function exportMindMapToSvgString(layout: ComputedMindMapLayout, dark = f
     .join('\n');
 
   const nodeSvg = nodes
-    .map((b) => {
+    .map((b, idx) => {
       const isRoot = b.depth === 0;
       const fill = isRoot ? b.branchColor : nodeBg;
-      const stroke = isRoot ? b.branchColor : b.branchColor;
+      const stroke = b.branchColor;
       const txtFill = isRoot ? '#ffffff' : textColor;
       const fontSize = isRoot ? 15 : b.depth === 1 ? 13 : 12;
       const fontWeight = isRoot ? 700 : b.depth === 1 ? 600 : 400;
+      const clipId = `mm-clip-${idx}`;
       return `
         <g transform="translate(${b.x}, ${b.y})">
+          <defs><clipPath id="${clipId}"><rect x="6" y="0" width="${Math.max(10, b.width - 12)}" height="${b.height}" /></clipPath></defs>
           <rect width="${b.width}" height="${b.height}" rx="${isRoot ? 12 : 9}" fill="${fill}" stroke="${stroke}" stroke-width="${isRoot ? 0 : 1.5}" />
-          <text x="${b.width / 2}" y="${b.height / 2 + fontSize * 0.35}" text-anchor="middle" fill="${txtFill}" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="${fontSize}" font-weight="${fontWeight}">${escapeXml(b.node.text)}</text>
+          <text clip-path="url(#${clipId})" x="${b.width / 2}" y="${b.height / 2 + fontSize * 0.35}" text-anchor="middle" fill="${txtFill}" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="${fontSize}" font-weight="${fontWeight}">${escapeXml(b.node.text)}</text>
         </g>`;
     })
     .join('\n');
@@ -128,7 +130,8 @@ export async function downloadMindMapPng(layout: ComputedMindMapLayout, filename
       img.onerror = (e) => reject(e);
       img.src = url;
     });
-    const scale = 2;
+    const maxDim = Math.max(1, layout.bounds.width, layout.bounds.height);
+    const scale = Math.min(2, 12000 / maxDim);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(layout.bounds.width * scale));
     canvas.height = Math.max(1, Math.round(layout.bounds.height * scale));
@@ -153,5 +156,5 @@ export function downloadTextFile(content: string, filename: string, mime = 'imag
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

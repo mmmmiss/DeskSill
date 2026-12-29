@@ -186,9 +186,12 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     pluginKvDelete('test-counter', 'name');
     expect(pluginKvGet('test-counter', 'name')).toBeUndefined();
 
-    // Uninstall cleans folder and KV rows
+    // Default uninstall keeps KV data safe; purgeData: true wipes KV rows
     uninstallPlugin(ws, 'test-counter');
     expect(listInstalledPlugins(ws, []).some((p) => p.manifest.id === 'test-counter')).toBe(false);
+    expect(pluginKvList('test-counter')).toEqual({ count: { value: 42 } });
+
+    uninstallPlugin(ws, 'test-counter', { purgeData: true });
     expect(pluginKvList('test-counter')).toEqual({});
 
     // Re-seeding does not resurrect uninstalled example
@@ -197,7 +200,7 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     expect(listInstalledPlugins(ws, []).some((p) => p.manifest.id === 'daily-micro-habits')).toBe(false);
   });
 
-  it('auto-upgrades unmodified official v1.0.0 examples to v2.0.0 without wiping KV data', async () => {
+  it('auto-upgrades unmodified official v1.0.0 examples to v2.1.0 without wiping KV data', async () => {
     const ws = makeTempDir();
     await initDatabase(ws);
     const markerDir = path.join(ws, 'plugins');
@@ -224,7 +227,7 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     const upgraded = listInstalledPlugins(ws, []).find(
       (p) => p.manifest.id === 'ebbinghaus-flashcards'
     );
-    expect(upgraded?.manifest.version).toBe('2.0.0');
+    expect(upgraded?.manifest.version).toBe('2.1.0');
     expect(upgraded?.manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
     expect(pluginKvGet('ebbinghaus-flashcards', 'cards')).toEqual([{ id: 'keep-me' }]);
   });

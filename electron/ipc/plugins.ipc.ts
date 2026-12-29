@@ -13,6 +13,10 @@ import {
   pluginKvSet,
   uninstallPlugin,
 } from '../plugins/pluginManager';
+import {
+  fetchOfficialPluginCatalog,
+  installOfficialCatalogPlugin,
+} from '../plugins/pluginCatalog';
 import type { PluginBundlePayload } from '../../src/types/workbench';
 import type { SystemIpcContext } from './system.ipc';
 import { resolveSafeSubPath } from '../workspace';
@@ -91,26 +95,48 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
     return { plugin: installed.plugin };
   });
 
-  ipcMain.handle('plugins:uninstall', (_e, pluginId: string) => {
-    uninstallPlugin(ctx.getWorkspacePath(), pluginId);
-    const cfg = loadConfig();
-    const dashId = `plugin:${pluginId}`;
-    const hasDisabled = cfg.disabledPlugins.includes(pluginId);
-    const hasDashCard = cfg.dashboard.cards.some((c) => c.id === dashId);
-    if (hasDisabled || hasDashCard) {
-      updateConfig({
-        disabledPlugins: hasDisabled
-          ? cfg.disabledPlugins.filter((id) => id !== pluginId)
-          : cfg.disabledPlugins,
-        dashboard: hasDashCard
-          ? {
-              ...cfg.dashboard,
-              cards: cfg.dashboard.cards.filter((c) => c.id !== dashId),
-            }
-          : cfg.dashboard,
-      });
-    }
+  ipcMain.handle('plugins:fetchCatalog', async () => {
+    return fetchOfficialPluginCatalog();
   });
+
+  ipcMain.handle(
+    'plugins:installFromCatalog',
+    async (_e, item: { id: string; zipPath: string; sha256?: string }) => {
+      const installed = await installOfficialCatalogPlugin(ctx.getWorkspacePath(), item);
+      if (!installed.ok) return { error: installed.error };
+      const cfg = loadConfig();
+      if (cfg.disabledPlugins.includes(installed.plugin.manifest.id)) {
+        updateConfig({
+          disabledPlugins: cfg.disabledPlugins.filter((id) => id !== installed.plugin.manifest.id),
+        });
+      }
+      return { plugin: installed.plugin, sourceLabel: installed.sourceLabel };
+    }
+  );
+
+  ipcMain.handle(
+    'plugins:uninstall',
+    (_e, pluginId: string, options?: { purgeData?: boolean }) => {
+      uninstallPlugin(ctx.getWorkspacePath(), pluginId, options);
+      const cfg = loadConfig();
+      const dashId = `plugin:${pluginId}`;
+      const hasDisabled = cfg.disabledPlugins.includes(pluginId);
+      const hasDashCard = cfg.dashboard.cards.some((c) => c.id === dashId);
+      if (hasDisabled || hasDashCard) {
+        updateConfig({
+          disabledPlugins: hasDisabled
+            ? cfg.disabledPlugins.filter((id) => id !== pluginId)
+            : cfg.disabledPlugins,
+          dashboard: hasDashCard
+            ? {
+                ...cfg.dashboard,
+                cards: cfg.dashboard.cards.filter((c) => c.id !== dashId),
+              }
+            : cfg.dashboard,
+        });
+      }
+    }
+  );
 
   ipcMain.handle('plugins:openFolder', async (_e, pluginId?: string) => {
     const root = getPluginsRoot(ctx.getWorkspacePath());

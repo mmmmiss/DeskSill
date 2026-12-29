@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   CalendarCheck,
@@ -41,7 +42,9 @@ export const CommandPalette: React.FC = () => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [keyboardNavSeq, setKeyboardNavSeq] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const quickActions = useMemo<QuickAction[]>(() => {
     const enabled = new Set(config?.enabledModules || []);
@@ -118,7 +121,7 @@ export const CommandPalette: React.FC = () => {
             {
               id: 'qa-float',
               label: '打开 / 隐藏置顶番茄小窗',
-              hint: 'Always on Top',
+              hint: '桌面悬浮置顶',
               icon: <PictureInPicture2 className="w-4 h-4 text-primary" />,
               run: () => {
                 toggleFloatingTimer();
@@ -151,8 +154,27 @@ export const CommandPalette: React.FC = () => {
     if (!open) return;
     setQuery('');
     setActiveIndex(0);
-    setTimeout(() => inputRef.current?.focus(), 20);
-  }, [open]);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, setOpen]);
+
+  useEffect(() => {
+    if (!open || keyboardNavSeq === 0) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>(
+      `[data-cmd-index="${activeIndex}"]`
+    );
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex, keyboardNavSeq]);
 
   useEffect(() => {
     if (!open) return;
@@ -204,7 +226,7 @@ export const CommandPalette: React.FC = () => {
     else if (r.kind === 'flowchart') navigateTo({ module: 'flowchart', diagramId: r.target });
   };
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const iconForKind = (kind: SearchResultItem['kind']) => {
     if (kind === 'note') return <FileText className="w-4 h-4 text-primary" />;
@@ -220,7 +242,7 @@ export const CommandPalette: React.FC = () => {
     return '流程图';
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] bg-black/40 backdrop-blur-[2px] px-4"
       onMouseDown={() => setOpen(false)}
@@ -240,9 +262,11 @@ export const CommandPalette: React.FC = () => {
               else if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setActiveIndex((i) => Math.max(0, Math.min(combined.length - 1, i + 1)));
+                setKeyboardNavSeq((n) => n + 1);
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setActiveIndex((i) => Math.max(0, i - 1));
+                setKeyboardNavSeq((n) => n + 1);
               } else if (e.key === 'Enter' && combined[activeIndex]) {
                 e.preventDefault();
                 executeEntry(combined[activeIndex]);
@@ -256,7 +280,7 @@ export const CommandPalette: React.FC = () => {
           </kbd>
         </div>
 
-        <div className="max-h-[52vh] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-2">
           {combined.length === 0 ? (
             <div className="py-10 text-center text-sm text-txt-muted">没有找到匹配的内容</div>
           ) : (
@@ -271,6 +295,7 @@ export const CommandPalette: React.FC = () => {
                 return (
                   <button
                     key={item.id}
+                    data-cmd-index={idx}
                     type="button"
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => executeEntry({ type: 'result', item })}
@@ -303,6 +328,7 @@ export const CommandPalette: React.FC = () => {
                 return (
                   <button
                     key={act.id}
+                    data-cmd-index={idx}
                     type="button"
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => executeEntry({ type: 'action', item: act })}
@@ -325,6 +351,7 @@ export const CommandPalette: React.FC = () => {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -33,6 +33,55 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
+const SidebarPomodoroPill: React.FC<{ isStudyMode: boolean }> = React.memo(({ isStudyMode }) => {
+  const pomoStatus = usePomodoroStore((s) => s.status);
+  const pomoMode = usePomodoroStore((s) => s.mode);
+  const pomoRemaining = usePomodoroStore((s) => s.remainingSeconds);
+  const pomoElapsed = usePomodoroStore((s) => s.elapsedSeconds);
+  if (pomoStatus !== 'running') return null;
+  const displaySec = pomoMode === 'stopwatch' ? pomoElapsed : pomoRemaining;
+  return (
+    <span
+      className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
+        isStudyMode ? 'bg-white/25 text-white' : 'bg-primary text-white'
+      }`}
+    >
+      {formatTimer(displaySec)}
+    </span>
+  );
+});
+
+const TopbarPomodoroBadge: React.FC<{
+  isStudyMode: boolean;
+  onOpen: () => void;
+}> = React.memo(({ isStudyMode, onOpen }) => {
+  const pomoStatus = usePomodoroStore((s) => s.status);
+  const pomoMode = usePomodoroStore((s) => s.mode);
+  const pomoRemaining = usePomodoroStore((s) => s.remainingSeconds);
+  const pomoElapsed = usePomodoroStore((s) => s.elapsedSeconds);
+  const displaySec = pomoMode === 'stopwatch' ? pomoElapsed : pomoRemaining;
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title="查看自习室番茄钟"
+      className={`flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-mono tabular-nums border transition ${
+        isStudyMode
+          ? pomoStatus === 'running'
+            ? 'bg-white/25 text-white border-white/30'
+            : 'bg-white/10 hover:bg-white/[0.18] text-white/90 border-white/15'
+          : pomoStatus === 'running'
+            ? 'bg-primary text-white border-primary'
+            : 'bg-card hover:bg-hover text-txt-secondary border-border'
+      }`}
+    >
+      <Timer className="w-3.5 h-3.5" />
+      <span>{formatTimer(displaySec)}</span>
+    </button>
+  );
+});
+
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const activeModule = useAppStore((s) => s.activeModule);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
@@ -67,11 +116,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           ? '待重启'
           : '有新版';
 
-  const pomoStatus = usePomodoroStore((s) => s.status);
-  const pomoMode = usePomodoroStore((s) => s.mode);
-  const pomoRemaining = usePomodoroStore((s) => s.remainingSeconds);
-  const pomoElapsed = usePomodoroStore((s) => s.elapsedSeconds);
-
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const isStudyMode = isImmersive || activeModule === 'pomodoro';
 
@@ -85,7 +129,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         description: activePlugin.manifest.description || '本地沙箱扩展插件',
       }
     : getModuleById(activeModule);
-  const displaySec = pomoMode === 'stopwatch' ? pomoElapsed : pomoRemaining;
 
   const enabledBuiltins = getOrderedEnabledBuiltinModules(config?.enabledModules || []);
   const coreModules = [
@@ -116,84 +159,71 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {items.map((mod) => {
             const Icon = mod.icon;
             const active = activeModule === mod.id;
+            const showUpdatePill = !sidebarCollapsed && mod.id === 'settings' && hasUpdateBadge;
             return (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => setActiveModule(mod.id)}
-                title={sidebarCollapsed ? mod.label : mod.description}
-                className={`relative w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150 ${
-                  isStudyMode
-                    ? active
-                      ? 'bg-white/[0.18] text-white shadow-sm backdrop-blur-md'
-                      : 'text-white/75 hover:bg-white/10 hover:text-white'
-                    : active
-                      ? 'bg-primary-soft text-primary shadow-sm'
-                      : 'text-txt-secondary hover:bg-hover hover:text-txt'
-                } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
-              >
-                {active && !sidebarCollapsed && (
-                  <span
-                    className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full ${
-                      isStudyMode ? 'bg-white' : 'bg-primary'
-                    }`}
-                  />
-                )}
-                <Icon
-                  className={`w-[18px] h-[18px] shrink-0 ${
+              <div key={mod.id} className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setActiveModule(mod.id)}
+                  title={sidebarCollapsed ? mod.label : mod.description}
+                  className={`relative w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150 ${
+                    showUpdatePill ? 'pr-16' : ''
+                  } ${
                     isStudyMode
                       ? active
-                        ? 'text-white'
-                        : 'text-white/65'
+                        ? 'bg-white/[0.18] text-white shadow-sm backdrop-blur-md'
+                        : 'text-white/75 hover:bg-white/10 hover:text-white'
                       : active
-                        ? 'text-primary'
-                        : 'text-txt-muted'
-                  }`}
-                />
-                {!sidebarCollapsed && <span className="truncate flex-1 text-left">{mod.label}</span>}
-                {!sidebarCollapsed && mod.id === 'pomodoro' && pomoStatus === 'running' && (
-                  <span
-                    className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
-                      isStudyMode ? 'bg-white/25 text-white' : 'bg-primary text-white'
+                        ? 'bg-primary-soft text-primary shadow-sm'
+                        : 'text-txt-secondary hover:bg-hover hover:text-txt'
+                  } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
+                >
+                  {active && !sidebarCollapsed && (
+                    <span
+                      className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full ${
+                        isStudyMode ? 'bg-white' : 'bg-primary'
+                      }`}
+                    />
+                  )}
+                  <Icon
+                    className={`w-[18px] h-[18px] shrink-0 ${
+                      isStudyMode
+                        ? active
+                          ? 'text-white'
+                          : 'text-white/65'
+                        : active
+                          ? 'text-primary'
+                          : 'text-txt-muted'
                     }`}
-                  >
-                    {formatTimer(displaySec)}
-                  </span>
-                )}
-                {!sidebarCollapsed && mod.id === 'settings' && hasUpdateBadge && (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    title={`发现新版本 v${updateState?.release?.version ?? ''}，点击查看`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setUpdateModalOpen(true);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setUpdateModalOpen(true);
-                      }
-                    }}
-                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full leading-none transition ${
+                  />
+                  {!sidebarCollapsed && <span className="truncate flex-1 text-left">{mod.label}</span>}
+                  {!sidebarCollapsed && mod.id === 'pomodoro' && (
+                    <SidebarPomodoroPill isStudyMode={isStudyMode} />
+                  )}
+                  {sidebarCollapsed && mod.id === 'settings' && hasUpdateBadge && (
+                    <span
+                      aria-label="有新版本可用"
+                      className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
+                        isStudyMode ? 'bg-white' : 'bg-primary'
+                      }`}
+                    />
+                  )}
+                </button>
+                {showUpdatePill && (
+                  <button
+                    type="button"
+                    title={`发现新版本 v${updateState?.release?.version ?? ''}`}
+                    onClick={() => setUpdateModalOpen(true)}
+                    className={`absolute right-2.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full leading-none transition ${
                       isStudyMode
                         ? 'bg-white/25 text-white hover:bg-white/35'
                         : 'bg-primary text-white hover:opacity-90'
                     }`}
                   >
                     {updateBadgeLabel}
-                  </span>
+                  </button>
                 )}
-                {sidebarCollapsed && mod.id === 'settings' && hasUpdateBadge && (
-                  <span
-                    aria-label="有新版本可用"
-                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
-                      isStudyMode ? 'bg-white' : 'bg-primary'
-                    }`}
-                  />
-                )}
-              </button>
+              </div>
             );
           })}
         </div>
@@ -334,33 +364,26 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         {/* Top bar (custom HTML window controls replace native titleBarOverlay) */}
         <header className={headerClasses}>
           <div className="flex items-center gap-2 min-w-0">
-            <h1 className={`text-sm font-semibold truncate ${isStudyMode ? 'text-white' : 'text-txt'}`}>
+            <h1 className={`text-sm font-semibold whitespace-nowrap truncate ${isStudyMode ? 'text-white' : 'text-txt'}`}>
               {currentMeta.label}
             </h1>
-            <span
-              className={`hidden lg:inline text-xs truncate ${
-                isStudyMode ? 'text-white/65' : 'text-txt-muted'
-              }`}
-            >
-              {currentMeta.description}
-            </span>
           </div>
 
-          <div className="flex items-center gap-2 app-no-drag">
+          <div className="flex items-center gap-2 shrink-0 app-no-drag">
             {/* Search pill */}
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              className={`flex items-center gap-2 h-7 px-2.5 rounded-lg border text-xs transition ${
+              className={`flex items-center gap-2 h-7 px-2.5 rounded-lg border text-xs whitespace-nowrap shrink-0 transition ${
                 isStudyMode
                   ? 'bg-white/10 hover:bg-white/[0.18] border-white/15 text-white/85'
                   : 'bg-elevated hover:bg-hover border-border text-txt-secondary'
               }`}
             >
-              <Search className={`w-3.5 h-3.5 ${isStudyMode ? 'text-white/70' : 'text-txt-muted'}`} />
-              <span className="hidden sm:inline">全局搜索…</span>
+              <Search className={`w-3.5 h-3.5 shrink-0 ${isStudyMode ? 'text-white/70' : 'text-txt-muted'}`} />
+              <span className="hidden sm:inline whitespace-nowrap">全局搜索…</span>
               <kbd
-                className={`text-[10px] px-1 py-0.5 rounded border font-mono ${
+                className={`text-[10px] px-1 py-0.5 rounded border font-mono whitespace-nowrap shrink-0 ${
                   isStudyMode
                     ? 'bg-black/25 border-white/15 text-white/75'
                     : 'bg-card border-border text-txt-muted'
@@ -373,29 +396,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             {/* Live Pomodoro Pill */}
             {hasPomodoro && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('pomodoro')}
-                  title="查看自习室番茄钟"
-                  className={`flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-mono tabular-nums border transition ${
-                    isStudyMode
-                      ? pomoStatus === 'running'
-                        ? 'bg-white/25 text-white border-white/30'
-                        : 'bg-white/10 hover:bg-white/[0.18] text-white/90 border-white/15'
-                      : pomoStatus === 'running'
-                        ? 'bg-primary text-white border-primary'
-                        : 'bg-card hover:bg-hover text-txt-secondary border-border'
-                  }`}
-                >
-                  <Timer className="w-3.5 h-3.5" />
-                  <span>{formatTimer(displaySec)}</span>
-                </button>
+                <TopbarPomodoroBadge
+                  isStudyMode={isStudyMode}
+                  onOpen={() => setActiveModule('pomodoro')}
+                />
 
                 {/* Fullscreen immersive focus button */}
                 <button
                   type="button"
                   onClick={() => openFocusScreen()}
-                  title="原地进入纯净全屏专注模式（滑鼠或 Esc 退出）"
+                  title="进入纯净全屏专注模式"
                   className={`h-7 w-7 flex items-center justify-center rounded-lg border transition ${
                     isStudyMode
                       ? 'bg-white/10 border-white/15 text-white/85 hover:bg-white/[0.22] hover:text-white'

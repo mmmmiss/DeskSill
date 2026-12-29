@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarCheck,
   ChevronLeft,
@@ -37,6 +37,8 @@ export const CheckinView: React.FC = () => {
   const [mood, setMood] = useState('good');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const dirtyRef = useRef(false);
+  const prevDateRef = useRef(selectedDate);
 
   const now = new Date();
   const [viewYear, setViewYear] = useState(now.getFullYear());
@@ -56,6 +58,12 @@ export const CheckinView: React.FC = () => {
   }, [loadData, checkinVersion]);
 
   useEffect(() => {
+    const dateChanged = prevDateRef.current !== selectedDate;
+    if (dateChanged) {
+      prevDateRef.current = selectedDate;
+      dirtyRef.current = false;
+    }
+    if (!dateChanged && dirtyRef.current) return;
     const existing = records.find((r) => r.date === selectedDate);
     if (existing) {
       setMood(existing.mood);
@@ -103,6 +111,7 @@ export const CheckinView: React.FC = () => {
         mood,
         note: note.trim(),
       });
+      dirtyRef.current = false;
       playChime('checkin');
       pushToast(selectedDate === currentToday ? '今日签到成功！继续保持节奏' : `已保存 ${selectedDate} 打卡记录`, 'success');
       bumpCheckin();
@@ -162,23 +171,14 @@ export const CheckinView: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 wb-card p-6 space-y-5">
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-txt flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-primary" />
-                  {isToday
-                    ? '今日签到'
-                    : isFutureSelected
-                      ? `未来日期：${selectedDate}`
-                      : `补记 / 编辑：${selectedDate}`}
-                </h2>
-                <p className="text-xs text-txt-muted mt-0.5">
-                  {isFutureSelected
-                    ? '该日期尚未到来，到达当天即可签到打卡'
-                    : selectedExists
-                      ? '该日期已完成打卡，可随时更新心情与心得'
-                      : '记录今天的状态和一句学习心得'}
-                </p>
-              </div>
+              <h2 className="text-base font-semibold text-txt flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-primary" />
+                {isToday
+                  ? '今日签到'
+                  : isFutureSelected
+                    ? `未来日期：${selectedDate}`
+                    : `补记 / 编辑：${selectedDate}`}
+              </h2>
               {!isToday && (
                 <button
                   type="button"
@@ -205,7 +205,10 @@ export const CheckinView: React.FC = () => {
                       key={m.id}
                       type="button"
                       disabled={isFutureSelected}
-                      onClick={() => setMood(m.id)}
+                      onClick={() => {
+                        dirtyRef.current = true;
+                        setMood(m.id);
+                      }}
                       className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-xl border text-xs transition ${
                         isFutureSelected
                           ? 'bg-elevated/40 border-transparent text-txt-muted/60 opacity-60 cursor-not-allowed'
@@ -228,7 +231,10 @@ export const CheckinView: React.FC = () => {
                 rows={4}
                 disabled={isFutureSelected}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onChange={(e) => {
+                  dirtyRef.current = true;
+                  setNote(e.target.value);
+                }}
                 placeholder={
                   isFutureSelected
                     ? '未到该日期，暂不可填写签到心得…'
@@ -338,10 +344,7 @@ export const CheckinView: React.FC = () => {
         {/* Yearly heatmap */}
         <div className="wb-card p-5">
           <div className="flex items-center justify-between mb-3">
-            <div>
-              <h3 className="text-sm font-semibold text-txt">365 天学习活跃热力图</h3>
-              <p className="text-xs text-txt-muted">综合每日签到、番茄专注时长与待办完成数自动着色</p>
-            </div>
+            <h3 className="text-sm font-semibold text-txt">365 天学习活跃热力图</h3>
           </div>
           {summary && (
             <YearlyHeatmap
@@ -377,7 +380,7 @@ export const CheckinView: React.FC = () => {
                         <span>· 完成 {r.completed_todos} 项</span>
                       </div>
                       <p className="text-sm text-txt-secondary mt-1 break-words">
-                        {r.note || '（未填写心得）'}
+                        {r.note || '未填写心得'}
                       </p>
                     </div>
                   </div>
