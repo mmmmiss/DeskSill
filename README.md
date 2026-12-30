@@ -31,7 +31,7 @@
 
 > **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
 >
-> ☁️ **国内免梯高速下载（夸克网盘分流 · 当前含 Win / Mac 全套 v1.3.0，v1.4.0 打包后同步更新）**：**[点击打开夸克网盘](https://pan.quark.cn/s/b54ca0abb91e)** · 提取码：**`ExiG`**（口令 `/~9f6d3dIDPs~:/`，文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
+> ☁️ **国内免梯高速下载（夸克网盘分流 · 含 Win / Mac 全套 v1.4.0）**：**[点击打开夸克网盘](https://pan.quark.cn/s/e4ca051c9679)** · 提取码：**`3EJd`**（文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
 
 | 你的电脑 | 推荐下载版本 | 体积 | 说明 |
 | :--- | :--- | :---: | :--- |
@@ -199,7 +199,7 @@ DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchDa
 <summary><b>1. 从 GitHub 下载安装包很慢怎么办？</b></summary>
 
 如果在国内网络环境直接点击下载速度较慢，可以：
-- **最推荐**：直接使用 **[夸克网盘分流](https://pan.quark.cn/s/b54ca0abb91e)**（提取码 **`ExiG`**，口令 `/~9f6d3dIDPs~:/`），含 Win / Mac 全套 `v1.3.0` 安装包，已通过 `SHA256SUMS.txt` 校验；
+- **最推荐**：直接使用 **[夸克网盘分流](https://pan.quark.cn/s/e4ca051c9679)**（提取码 **`3EJd`**），含 Win / Mac 全套 `v1.4.0` 安装包，已通过 `SHA256SUMS.txt` 校验；
 - 或点击上方下载表中的 **`[国内加速]`** 直链，也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.4.0-portable.exe`（免安装直接运行）。
 
 </details>
