@@ -12,9 +12,9 @@
 [![Platform](https://img.shields.io/badge/支持平台-Windows%20%7C%20macOS%20(M芯片%20%2F%20Intel)-3b82f6?style=flat-square)](https://github.com/mmmmiss/DeskSill/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mmmmiss/DeskSill/total?label=累计下载&color=8b5cf6&style=flat-square)](https://github.com/mmmmiss/DeskSill/releases)
 [![License](https://img.shields.io/badge/开源协议-MIT%20完全免费-6366f1?style=flat-square)](LICENSE)
-[![Offline](https://img.shields.io/badge/隐私安全-100%25%20本地离线-f59e0b?style=flat-square)](#-数据完全掌握在自己手里)
+[![Offline](https://img.shields.io/badge/隐私安全-100%25%20本地离线-f59e0b?style=flat-square)](#privacy)
 
-**[⬇️ 立即免费下载](#-立即下载开箱即用)** · **[✨ 核心亮点](#-为什么选择-desksill)** · **[🖼️ 4K 壁纸库](https://github.com/mmmmiss/DeskSill-Wallpapers)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#-ai-agent-插件工坊不会写代码也能加功能)** · **[❓ 常见问题](#-常见问题安装必看)**
+**[⬇️ 立即免费下载](#download)** · **[✨ 核心亮点](#highlights)** · **[🖼️ 4K 壁纸库](https://github.com/mmmmiss/DeskSill-Wallpapers)** · **[🧩 官方插件库](https://github.com/mmmmiss/DeskSill-Plugins)** · **[🤖 AI 造插件](#ai-plugin)** · **[❓ 常见问题](#faq)**
 
 <br />
 
@@ -26,6 +26,7 @@
 
 ---
 
+<a id="download"></a>
 ## ⬇️ 立即下载（开箱即用）
 
 > **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
@@ -78,6 +79,7 @@
 
 ---
 
+<a id="highlights"></a>
 ## ✨ 为什么选择 DeskSill？
 
 市面上的效率软件要么功能堆砌太臃肿、要么把好用的主题/导图锁进年费会员、要么把你的笔记关在云端。**DeskSill** 把真正好用的体验一次给足：
@@ -92,6 +94,7 @@
 - **无限自定义**：支持**一键从本机 Wallpaper Engine 创意工坊导入动态壁纸**，也可导入任意本地 `.mp4 / .webm / .gif / 图片` 与 `.mp3 / .wav` 音频。
 - **专注不打扰**：开始专注自动进入纯净全屏，隐藏任务栏与多余控件；**轻滑鼠标或按 `Esc` 立即平滑淡出**，计时后台不中断。
 
+<a id="ai-plugin"></a>
 ### 2. 🤖 AI Agent 插件工坊（不会写代码也能加功能）
 觉得软件里还缺一个「考研倒数日」「英语单词听写本」「每日三问复盘」或「论文进度条」？
 - 打开内置 **插件中心 → AI Agent 插件工坊**，用大白话写下你想要的功能，勾选需要联动的数据权限。
@@ -164,6 +167,7 @@
 
 ---
 
+<a id="privacy"></a>
 ## 🔒 数据完全掌握在自己手里
 
 - **100% 本地运行，无需联网，零隐私上传**：所有笔记、思维导图、流程图、插件与壁纸都以清晰可读的本地文件保存，**即使以后换软件也能直接用 Obsidian / VS Code 打开你的 `.md` 文件**。
@@ -188,6 +192,7 @@ DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchDa
 
 ---
 
+<a id="faq"></a>
 ## ❓ 常见问题（安装必看）
 
 <details>
@@ -195,7 +200,7 @@ DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchDa
 
 如果在国内网络环境直接点击下载速度较慢，可以：
 - **最推荐**：直接使用 **[夸克网盘分流](https://pan.quark.cn/s/b54ca0abb91e)**（提取码 **`ExiG`**，口令 `/~9f6d3dIDPs~:/`），含 Win / Mac 全套 `v1.3.0` 安装包，已通过 `SHA256SUMS.txt` 校验；
-- 或点击上方下载表中的 **`[国内加速]`** 直链，也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.3.0-portable.exe`（免安装直接运行）。
+- 或点击上方下载表中的 **`[国内加速]`** 直链，也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.4.0-portable.exe`（免安装直接运行）。
 
 </details>
 
