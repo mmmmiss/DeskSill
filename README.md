@@ -144,7 +144,7 @@
   </tr>
 </table>
 
-> 📥 **免费领取全部 4K 无水印原图壁纸** → **[🖼️ DeskSill 官方 4K 壁纸库（mmmmiss/DeskSill-Wallpapers）](https://github.com/mmmmiss/DeskSill-Wallpapers)**（30 张 `3840×2160` 原创无水印静态原图，涵盖治愈二次元 / 绝美自然 / 温馨室内 / 赛博夜景 / 极简护眼 / 经典书房，附国内加速直链，持续更新）  
+> 📥 **免费领取全部 4K 无水印原图壁纸** → **[🖼️ DeskSill 官方 4K 壁纸库（mmmmiss/DeskSill-Wallpapers）](https://github.com/mmmmiss/DeskSill-Wallpapers)**（32 张 `3840×2160` 原创无水印静态原图，涵盖治愈二次元 / 绝美自然 / 温馨室内 / 赛博夜景 / 极简护眼 / 经典书房，附国内加速直链，持续更新）  
 > 🎬 **内置 4 款 4K 实景自然动态视频（MP4）** → **[resources/media/wallpapers/](resources/media/wallpapers/)**
 
 ---

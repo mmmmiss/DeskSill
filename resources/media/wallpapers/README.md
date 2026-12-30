@@ -1,7 +1,7 @@
 # 🖼️ DeskSill 内置 4K 原图 & 动态壁纸
 
 > 🌟 **想要更多风格（二次元 / 极光风景 / 雨夜咖啡馆 / 赛博夜景 / 极简护眼）的 4K 原创静态原图？**  
-> 请直接前往官方独立壁纸库 → **[mmmmiss/DeskSill-Wallpapers（30 张真 4K 无水印原图，附国内加速直链，持续更新）](https://github.com/mmmmiss/DeskSill-Wallpapers)**
+> 请直接前往官方独立壁纸库 → **[mmmmiss/DeskSill-Wallpapers（32 张真 4K 无水印原图，附国内加速直链，持续更新）](https://github.com/mmmmiss/DeskSill-Wallpapers)**
 
 DeskSill 内置的 **6 张原创 `3840×2160` 静谧书房原图** 与 **4 款 `3840×2160` 实景自然动态壁纸（MP4）** 均在此直接公开，无水印、可直接保存作为电脑桌面壁纸，或导入 DeskSill / Wallpaper Engine 使用。
 
