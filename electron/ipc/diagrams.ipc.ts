@@ -4,6 +4,8 @@ import { ipcMain } from 'electron';
 import { getDb } from '../db/database';
 import { writeFileAtomicSync } from '../utils/atomicWrite';
 import { normalizeRelPath, resolveSafeSubPath, sanitizeFileName } from '../workspace';
+import { createKnowledgeFolder, deleteKnowledgeFolder, folderOfRelativePath, listKnowledgeFolders, renameKnowledgeFolder, resolveKnowledgeFolder } from '../utils/knowledgeFolders';
+import type { DiagramKind } from '../../src/types/workbench';
 
 function countMindMapNodes(node: unknown): number {
   if (!node || typeof node !== 'object') return 0;
@@ -26,42 +28,102 @@ interface RawDiagramRow {
   created_at: string;
 }
 
-export function registerDiagramsIpc(getWorkspacePath: () => string): void {
-  const dirFor = (kind: 'mindmap' | 'flowchart') =>
-    path.join(getWorkspacePath(), kind === 'mindmap' ? 'mindmaps' : 'flowcharts');
+function diagramDir(workspace: string, kind: DiagramKind): string {
+  if (kind !== 'mindmap' && kind !== 'flowchart') throw new Error('无效的图表类型');
+  return path.join(workspace, kind === 'mindmap' ? 'mindmaps' : 'flowcharts');
+}
 
-  const extFor = (kind: 'mindmap' | 'flowchart') =>
-    kind === 'mindmap' ? '.mindmap.json' : '.flowchart.json';
+function diagramExt(kind: DiagramKind): string {
+  return kind === 'mindmap' ? '.mindmap.json' : '.flowchart.json';
+}
 
-  function findDiagramFile(kind: 'mindmap' | 'flowchart', id: string): string {
-    const dbRow = getDb().get<{ path: string }>(
-      'SELECT path FROM diagrams_index WHERE id = ? AND kind = ?',
-      [id, kind]
-    );
-    if (dbRow) {
-      const candidate = resolveSafeSubPath(getWorkspacePath(), dbRow.path);
-      if (fs.existsSync(candidate)) return candidate;
-    }
-    const safeId = sanitizeFileName(id);
-    const direct = path.join(dirFor(kind), `${safeId}${extFor(kind)}`);
-    if (fs.existsSync(direct)) return direct;
-
-    // Fallback scan
-    const dir = dirFor(kind);
-    if (fs.existsSync(dir)) {
-      for (const f of fs.readdirSync(dir)) {
-        if (!f.endsWith(extFor(kind))) continue;
-        const full = path.join(dir, f);
+export function findDiagramFile(workspace: string, kind: DiagramKind, id: string): string | null {
+  const root = diagramDir(workspace, kind);
+  const ext = diagramExt(kind);
+  const row = getDb().get<{ path: string }>('SELECT path FROM diagrams_index WHERE id = ? AND kind = ?', [id, kind]);
+  if (row) {
+    const relative = path.relative(root, resolveSafeSubPath(workspace, row.path));
+    const full = resolveSafeSubPath(root, relative, { requireChild: true });
+    if (full.endsWith(ext) && fs.existsSync(full) && fs.lstatSync(full).isFile()) return full;
+  }
+  // Support diagrams moved manually while the app is closed or externally.
+  function scan(dir: string): string | null {
+    if (!fs.existsSync(dir)) return null;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const found = scan(full);
+        if (found) return found;
+      } else if (entry.isFile() && entry.name.endsWith(ext)) {
         try {
-          const parsed = JSON.parse(fs.readFileSync(full, 'utf-8'));
-          if (parsed.id === id) return full;
-        } catch {
-          // ignore
-        }
+          if (JSON.parse(fs.readFileSync(full, 'utf-8')).id === id) return full;
+        } catch { /* ignore invalid documents */ }
       }
     }
-    throw new Error(`Diagram not found: ${kind}:${id}`);
+    return null;
   }
+  return scan(root);
+}
+
+function requireDiagramFile(workspace: string, kind: DiagramKind, id: string): string {
+  const full = findDiagramFile(workspace, kind, id);
+  if (!full) throw new Error(`Diagram not found: ${kind}:${id}`);
+  return full;
+}
+
+/** Existing documents keep their real file location on autosave. Folder is only
+ * used when creating a new document. Moves are explicit, with stable diagram IDs. */
+export function diagramSavePath(workspace: string, kind: DiagramKind, id: string, folder = ''): string {
+  const existing = findDiagramFile(workspace, kind, id);
+  if (existing) return existing;
+  const root = diagramDir(workspace, kind);
+  fs.mkdirSync(root, { recursive: true });
+  const dir = resolveKnowledgeFolder(root, folder);
+  const target = resolveSafeSubPath(root, path.relative(root, path.join(dir, `${sanitizeFileName(id)}${diagramExt(kind)}`)), { requireChild: true });
+  if (fs.existsSync(target)) throw new Error('目标已存在同名图表');
+  return target;
+}
+
+export function moveDiagramToFolder(workspace: string, kind: DiagramKind, id: string, folder: string): string {
+  const root = diagramDir(workspace, kind);
+  const source = requireDiagramFile(workspace, kind, id);
+  const destination = resolveKnowledgeFolder(root, folder);
+  const target = resolveSafeSubPath(root, path.relative(root, path.join(destination, path.basename(source))), { requireChild: true });
+  if (source === target) return normalizeRelPath(path.relative(workspace, target));
+  if (fs.existsSync(target)) throw new Error('目标文件夹已存在同名图表');
+  fs.renameSync(source, target);
+  const relative = normalizeRelPath(path.relative(workspace, target));
+  try {
+    getDb().run('UPDATE diagrams_index SET path = ? WHERE id = ? AND kind = ?', [relative, id, kind], true);
+  } catch (err) {
+    fs.renameSync(target, source);
+    throw err;
+  }
+  return relative;
+}
+
+export function renameDiagramFolder(workspace: string, kind: DiagramKind, folder: string, name: string): string {
+  const root = diagramDir(workspace, kind);
+  return renameKnowledgeFolder(root, folder, name, (oldFolder, newFolder) => {
+    const rootPrefix = normalizeRelPath(path.relative(workspace, root));
+    const prefix = `${rootPrefix}/${oldFolder}/`;
+    const newPrefix = `${rootPrefix}/${newFolder}/`;
+    const db = getDb();
+    db.transaction(() => {
+      db.run(`UPDATE diagrams_index SET path = ? || substr(path, length(?) + 1)
+        WHERE kind = ? AND substr(path, 1, length(?)) = ?`, [newPrefix, prefix, kind, prefix, prefix]);
+    });
+  });
+}
+
+export function registerDiagramsIpc(getWorkspacePath: () => string): void {
+  const dirFor = (kind: DiagramKind) => diagramDir(getWorkspacePath(), kind);
+  ipcMain.handle('diagrams:listFolders', (_e, kind: DiagramKind) => listKnowledgeFolders(dirFor(kind)));
+  ipcMain.handle('diagrams:createFolder', (_e, kind: DiagramKind, folder: string) => createKnowledgeFolder(dirFor(kind), folder));
+  ipcMain.handle('diagrams:renameFolder', (_e, kind: DiagramKind, folder: string, name: string) => renameDiagramFolder(getWorkspacePath(), kind, folder, name));
+  ipcMain.handle('diagrams:deleteFolder', (_e, kind: DiagramKind, folder: string) => deleteKnowledgeFolder(dirFor(kind), folder));
+  ipcMain.handle('diagrams:move', (_e, kind: DiagramKind, id: string, folder: string) => moveDiagramToFolder(getWorkspacePath(), kind, id, folder));
 
   ipcMain.handle('diagrams:list', (_e, kind?: 'mindmap' | 'flowchart') => {
     const db = getDb();
@@ -73,6 +135,7 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
       kind: r.kind,
       title: r.title,
       path: r.path,
+      folder: folderOfRelativePath(normalizeRelPath(path.relative(dirFor(r.kind), resolveSafeSubPath(getWorkspacePath(), r.path)))),
       tags: (() => {
         try {
           return JSON.parse(r.tags_json || '[]');
@@ -87,11 +150,11 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
   });
 
   ipcMain.handle('diagrams:getMindMap', (_e, id: string) => {
-    const full = findDiagramFile('mindmap', id);
+    const full = requireDiagramFile(getWorkspacePath(), 'mindmap', id);
     return JSON.parse(fs.readFileSync(full, 'utf-8'));
   });
 
-  ipcMain.handle('diagrams:saveMindMap', (_e, doc: Record<string, unknown>) => {
+  ipcMain.handle('diagrams:saveMindMap', (_e, doc: Record<string, unknown>, folder?: string) => {
     const id = sanitizeFileName(String(doc.id || `mm-${Date.now()}`));
     const now = new Date().toISOString();
     const nextDoc = {
@@ -103,23 +166,8 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
       createdAt: String(doc.createdAt || now),
       updatedAt: now,
     };
-    const dir = dirFor('mindmap');
-    fs.mkdirSync(dir, { recursive: true });
-    const full = path.join(dir, `${id}.mindmap.json`);
-    let previousPath: string | null = null;
-    try {
-      previousPath = findDiagramFile('mindmap', id);
-    } catch {
-      previousPath = null;
-    }
+    const full = diagramSavePath(getWorkspacePath(), 'mindmap', id, folder);
     writeFileAtomicSync(full, JSON.stringify(nextDoc, null, 2));
-    if (previousPath && path.resolve(previousPath) !== path.resolve(full) && fs.existsSync(previousPath)) {
-      try {
-        fs.unlinkSync(previousPath);
-      } catch {
-        // ignore cleanup
-      }
-    }
 
     const rel = normalizeRelPath(path.relative(getWorkspacePath(), full));
     getDb().run(
@@ -140,11 +188,11 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
   });
 
   ipcMain.handle('diagrams:getFlowchart', (_e, id: string) => {
-    const full = findDiagramFile('flowchart', id);
+    const full = requireDiagramFile(getWorkspacePath(), 'flowchart', id);
     return JSON.parse(fs.readFileSync(full, 'utf-8'));
   });
 
-  ipcMain.handle('diagrams:saveFlowchart', (_e, doc: Record<string, unknown>) => {
+  ipcMain.handle('diagrams:saveFlowchart', (_e, doc: Record<string, unknown>, folder?: string) => {
     const id = sanitizeFileName(String(doc.id || `fc-${Date.now()}`));
     const now = new Date().toISOString();
     const nextDoc = {
@@ -158,23 +206,8 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
       createdAt: String(doc.createdAt || now),
       updatedAt: now,
     };
-    const dir = dirFor('flowchart');
-    fs.mkdirSync(dir, { recursive: true });
-    const full = path.join(dir, `${id}.flowchart.json`);
-    let previousPath: string | null = null;
-    try {
-      previousPath = findDiagramFile('flowchart', id);
-    } catch {
-      previousPath = null;
-    }
+    const full = diagramSavePath(getWorkspacePath(), 'flowchart', id, folder);
     writeFileAtomicSync(full, JSON.stringify(nextDoc, null, 2));
-    if (previousPath && path.resolve(previousPath) !== path.resolve(full) && fs.existsSync(previousPath)) {
-      try {
-        fs.unlinkSync(previousPath);
-      } catch {
-        // ignore cleanup
-      }
-    }
 
     const rel = normalizeRelPath(path.relative(getWorkspacePath(), full));
     getDb().run(
@@ -196,7 +229,7 @@ export function registerDiagramsIpc(getWorkspacePath: () => string): void {
 
   ipcMain.handle('diagrams:remove', (_e, kind: 'mindmap' | 'flowchart', id: string) => {
     try {
-      const full = findDiagramFile(kind, id);
+      const full = requireDiagramFile(getWorkspacePath(), kind, id);
       if (fs.existsSync(full)) fs.unlinkSync(full);
     } catch {
       // ignore missing file

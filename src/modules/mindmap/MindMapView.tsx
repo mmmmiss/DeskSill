@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Copy,
   Download,
+  FolderInput,
   FileCode2,
   GitFork,
   Network,
@@ -11,6 +12,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
+import { ALL_KNOWLEDGE_FOLDERS, KnowledgeFolders, KnowledgeMoveDialog, knowledgeFolderSelection, matchesKnowledgeFolder, rebaseKnowledgePath, startKnowledgeDocumentDrag } from '../../components/common/KnowledgeFolders';
 import { WbSelect, type WbSelectOption } from '../../components/common/WbSelect';
 import { copyTextSafe } from '../../core/clipboard';
 import { useAppStore } from '../../store/useAppStore';
@@ -81,6 +83,9 @@ export const MindMapView: React.FC = () => {
   const bumpNotes = useDataStore((s) => s.bumpNotes);
 
   const [list, setList] = useState<DiagramMeta[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [activeFolder, setActiveFolder] = useState(ALL_KNOWLEDGE_FOLDERS);
+  const [moveDocOpen, setMoveDocOpen] = useState(false);
   const [doc, setDoc] = useState<MindMapDocument | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editReq, setEditReq] = useState<{ id: string; seq: number } | null>(null);
@@ -125,8 +130,12 @@ export const MindMapView: React.FC = () => {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const loadList = useCallback(async () => {
-    const items = await window.workbenchAPI.diagrams.list('mindmap');
+    const [items, folderList] = await Promise.all([
+      window.workbenchAPI.diagrams.list('mindmap'),
+      window.workbenchAPI.diagrams.listFolders('mindmap'),
+    ]);
     setList(items);
+    setFolders(folderList);
     return items;
   }, []);
 
@@ -235,6 +244,42 @@ export const MindMapView: React.FC = () => {
     scheduleSave(nextDoc);
   };
 
+  const visibleList = list.filter((item) => matchesKnowledgeFolder(item.folder, activeFolder));
+  const handleCreateFolder = async (folder: string) => {
+    const created = await window.workbenchAPI.diagrams.createFolder('mindmap', folder);
+    await loadList();
+    setActiveFolder(created);
+    pushToast('已新建文件夹', 'success');
+  };
+  const handleDeleteFolder = async (folder: string) => {
+    await window.workbenchAPI.diagrams.deleteFolder('mindmap', folder);
+    if (activeFolder === folder) setActiveFolder(ALL_KNOWLEDGE_FOLDERS);
+    await loadList();
+    pushToast('已删除文件夹', 'success');
+  };
+  const handleRenameFolder = async (folder: string, name: string) => {
+    const renamed = await window.workbenchAPI.diagrams.renameFolder('mindmap', folder, name);
+    setActiveFolder((current) => rebaseKnowledgePath(current, folder, renamed));
+    await loadList();
+    bumpDiagrams();
+    pushToast('已重命名文件夹', 'success');
+    return renamed;
+  };
+  const handleMoveDocument = async (id: string, folder: string) => {
+    // Identity remains unchanged, so pending autosaves use the updated indexed path.
+    const item = list.find((entry) => entry.id === id);
+    if (!item) throw new Error('文档不存在');
+    if (item.folder === folder) return;
+    await window.workbenchAPI.diagrams.move('mindmap', id, folder);
+    await loadList();
+    setActiveFolder(knowledgeFolderSelection(folder));
+    bumpDiagrams();
+    pushToast('已移动思维导图', 'success');
+  };
+  const handleMoveDoc = async (folder: string) => {
+    if (doc) await handleMoveDocument(doc.id, folder);
+  };
+
   const handleCreateNew = async () => {
     flushPendingSave();
     const id = `mm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -259,7 +304,7 @@ export const MindMapView: React.FC = () => {
       },
     };
     try {
-      const saved = await window.workbenchAPI.diagrams.saveMindMap(newDoc);
+      const saved = await window.workbenchAPI.diagrams.saveMindMap(newDoc, activeFolder === ALL_KNOWLEDGE_FOLDERS ? '' : activeFolder);
       await loadList();
       docRef.current = saved;
       activeDocIdRef.current = saved.id;
@@ -404,13 +449,31 @@ export const MindMapView: React.FC = () => {
             <Plus className="w-3.5 h-3.5" /> 新建思维导图
           </button>
         </div>
+        <div className="px-2 py-2 max-h-[190px] shrink-0 overflow-y-auto border-b border-border">
+          <KnowledgeFolders
+            scope="mindmap"
+            folders={folders}
+            documentFolders={list.map((item) => item.folder)}
+            activeFolder={activeFolder}
+            allLabel="全部导图"
+            onSelect={setActiveFolder}
+            onCreate={handleCreateFolder}
+            onDelete={handleDeleteFolder}
+            onRename={handleRenameFolder}
+            onMoveDocument={handleMoveDocument}
+          />
+        </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {list.map((item) => (
+          {visibleList.length === 0 && <div className="px-2 py-3 text-xs text-txt-muted">当前文件夹暂无文档</div>}
+          {visibleList.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => openDoc(item.id)}
-              className={`w-full p-2.5 rounded-xl text-left transition ${
+              draggable
+              title={`${item.title}（拖拽到文件夹可移动）`}
+              onDragStart={(event) => startKnowledgeDocumentDrag(event, 'mindmap', item.id, item.folder)}
+              className={`w-full p-2.5 rounded-xl text-left cursor-grab active:cursor-grabbing transition ${
                 doc?.id === item.id ? 'bg-primary-soft text-primary' : 'hover:bg-hover text-txt'
               }`}
             >
@@ -529,6 +592,10 @@ export const MindMapView: React.FC = () => {
               <button type="button" onClick={handleCopyRef} className="wb-btn-outline py-1 px-2 text-xs" title="复制双链插入笔记">
                 <Copy className="w-3.5 h-3.5" /> 引用
               </button>
+              <button type="button" title="移动到文件夹" aria-label="移动到文件夹"
+                onClick={() => setMoveDocOpen(true)} className="wb-btn-outline p-1.5">
+                <FolderInput className="w-3.5 h-3.5" />
+              </button>
               <button type="button" onClick={() => setDeleteConfirmOpen(true)} className="wb-btn-outline p-1.5 text-txt-muted hover:text-danger" title="删除导图">
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -631,6 +698,12 @@ export const MindMapView: React.FC = () => {
           </div>
         </div>
       </Modal>
+
+      {moveDocOpen && doc && (
+        <KnowledgeMoveDialog title={doc.title} folders={folders}
+          currentFolder={list.find((item) => item.id === doc.id)?.folder ?? ''}
+          onMove={handleMoveDoc} onClose={() => setMoveDocOpen(false)} />
+      )}
 
       <Modal
         open={deleteConfirmOpen}

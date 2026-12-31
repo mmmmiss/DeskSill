@@ -296,6 +296,7 @@ export async function exportWorkspaceZip(
       const full = path.join(absDir, entry.name);
       const zipPath = zipPrefix ? `${zipPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
+        zip.folder(zipPath);
         addDir(full, zipPath);
       } else {
         zip.file(zipPath, fs.readFileSync(full));
@@ -542,24 +543,24 @@ export async function restoreWorkspaceZip(
       }
     }
 
-    const normalizedEntries: Array<{ relPath: string; zipName: string }> = [];
+    const normalizedEntries: Array<{ relPath: string; zipName: string; directory: boolean }> = [];
     let hasRecognizedMarker = false;
     for (const zipName of rawNames) {
       const entry = zip.files[zipName];
-      if (entry.dir) continue;
       let rel = zipName.replace(/\\/g, '/').replace(/^\/+/, '');
       if (stripPrefix && rel.startsWith(stripPrefix)) {
         rel = rel.slice(stripPrefix.length);
       }
+      rel = rel.replace(/\/+$/, '');
       if (!rel) continue;
       if (hasUnsafeZipPath(rel)) {
         throw new Error(`备份包包含非法路径：${rel}`);
       }
       const firstSeg = rel.split('/')[0];
-      if (WORKSPACE_MANAGED_DIRS.includes(firstSeg as (typeof WORKSPACE_MANAGED_DIRS)[number])) {
+      if (!entry.dir && WORKSPACE_MANAGED_DIRS.includes(firstSeg as (typeof WORKSPACE_MANAGED_DIRS)[number])) {
         hasRecognizedMarker = true;
       }
-      normalizedEntries.push({ relPath: rel, zipName });
+      normalizedEntries.push({ relPath: rel, zipName, directory: entry.dir });
     }
 
     if (!hasRecognizedMarker || normalizedEntries.length === 0) {
@@ -577,6 +578,10 @@ export async function restoreWorkspaceZip(
     try {
       for (const item of normalizedEntries) {
         const dest = resolveSafeSubPath(stagingDir, item.relPath, { requireChild: true });
+        if (item.directory) {
+          fs.mkdirSync(dest, { recursive: true });
+          continue;
+        }
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         const data = await zip.files[item.zipName].async('nodebuffer');
         fs.writeFileSync(dest, data);

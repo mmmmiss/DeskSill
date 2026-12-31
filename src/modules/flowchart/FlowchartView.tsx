@@ -22,6 +22,7 @@ import {
   Database,
   Diamond,
   Download,
+  FolderInput,
   GitBranch,
   LayoutGrid,
   Play,
@@ -33,6 +34,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
+import { ALL_KNOWLEDGE_FOLDERS, KnowledgeFolders, KnowledgeMoveDialog, knowledgeFolderSelection, matchesKnowledgeFolder, rebaseKnowledgePath, startKnowledgeDocumentDrag } from '../../components/common/KnowledgeFolders';
 import { WbSwitch } from '../../components/common/WbSwitch';
 import { copyTextSafe } from '../../core/clipboard';
 import { useAppStore } from '../../store/useAppStore';
@@ -66,6 +68,9 @@ export const FlowchartView: React.FC = () => {
   const bumpDiagrams = useDataStore((s) => s.bumpDiagrams);
 
   const [list, setList] = useState<DiagramMeta[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [activeFolder, setActiveFolder] = useState(ALL_KNOWLEDGE_FOLDERS);
+  const [moveDocOpen, setMoveDocOpen] = useState(false);
   const [doc, setDoc] = useState<FlowchartDocument | null>(null);
   const [nodes, setNodes, rawOnNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, rawOnEdgesChange] = useEdgesState<Edge>([]);
@@ -111,8 +116,12 @@ export const FlowchartView: React.FC = () => {
   }, [flushPendingSave]);
 
   const loadList = useCallback(async () => {
-    const items = await window.workbenchAPI.diagrams.list('flowchart');
+    const [items, folderList] = await Promise.all([
+      window.workbenchAPI.diagrams.list('flowchart'),
+      window.workbenchAPI.diagrams.listFolders('flowchart'),
+    ]);
     setList(items);
+    setFolders(folderList);
     return items;
   }, []);
 
@@ -366,6 +375,42 @@ export const FlowchartView: React.FC = () => {
     setSelectedEdgeId(null);
   };
 
+  const visibleList = list.filter((item) => matchesKnowledgeFolder(item.folder, activeFolder));
+  const handleCreateFolder = async (folder: string) => {
+    const created = await window.workbenchAPI.diagrams.createFolder('flowchart', folder);
+    await loadList();
+    setActiveFolder(created);
+    pushToast('已新建文件夹', 'success');
+  };
+  const handleDeleteFolder = async (folder: string) => {
+    await window.workbenchAPI.diagrams.deleteFolder('flowchart', folder);
+    if (activeFolder === folder) setActiveFolder(ALL_KNOWLEDGE_FOLDERS);
+    await loadList();
+    pushToast('已删除文件夹', 'success');
+  };
+  const handleRenameFolder = async (folder: string, name: string) => {
+    const renamed = await window.workbenchAPI.diagrams.renameFolder('flowchart', folder, name);
+    setActiveFolder((current) => rebaseKnowledgePath(current, folder, renamed));
+    await loadList();
+    bumpDiagrams();
+    pushToast('已重命名文件夹', 'success');
+    return renamed;
+  };
+  const handleMoveDocument = async (id: string, folder: string) => {
+    // Identity remains unchanged, so pending autosaves use the updated indexed path.
+    const item = list.find((entry) => entry.id === id);
+    if (!item) throw new Error('文档不存在');
+    if (item.folder === folder) return;
+    await window.workbenchAPI.diagrams.move('flowchart', id, folder);
+    await loadList();
+    setActiveFolder(knowledgeFolderSelection(folder));
+    bumpDiagrams();
+    pushToast('已移动流程图', 'success');
+  };
+  const handleMoveDoc = async (folder: string) => {
+    if (doc) await handleMoveDocument(doc.id, folder);
+  };
+
   const handleCreateNew = async () => {
     flushPendingSave();
     const id = `fc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -388,7 +433,7 @@ export const FlowchartView: React.FC = () => {
       ],
     };
     try {
-      const saved = await window.workbenchAPI.diagrams.saveFlowchart(newDoc);
+      const saved = await window.workbenchAPI.diagrams.saveFlowchart(newDoc, activeFolder === ALL_KNOWLEDGE_FOLDERS ? '' : activeFolder);
       await loadList();
       await openDoc(saved.id);
       bumpDiagrams();
@@ -454,13 +499,31 @@ export const FlowchartView: React.FC = () => {
           </button>
         </div>
 
+        <div className="px-2 py-2 max-h-[190px] shrink-0 overflow-y-auto border-b border-border">
+          <KnowledgeFolders
+            scope="flowchart"
+            folders={folders}
+            documentFolders={list.map((item) => item.folder)}
+            activeFolder={activeFolder}
+            allLabel="全部流程图"
+            onSelect={setActiveFolder}
+            onCreate={handleCreateFolder}
+            onDelete={handleDeleteFolder}
+            onRename={handleRenameFolder}
+            onMoveDocument={handleMoveDocument}
+          />
+        </div>
         <div className="p-2 max-h-[190px] overflow-y-auto border-b border-border space-y-1">
-          {list.map((item) => (
+          {visibleList.length === 0 && <div className="px-2 py-3 text-xs text-txt-muted">当前文件夹暂无文档</div>}
+          {visibleList.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => openDoc(item.id)}
-              className={`w-full p-2 rounded-xl text-left transition ${
+              draggable
+              title={`${item.title}（拖拽到文件夹可移动）`}
+              onDragStart={(event) => startKnowledgeDocumentDrag(event, 'flowchart', item.id, item.folder)}
+              className={`w-full p-2 rounded-xl text-left cursor-grab active:cursor-grabbing transition ${
                 doc?.id === item.id ? 'bg-primary-soft text-primary' : 'hover:bg-hover text-txt'
               }`}
             >
@@ -563,6 +626,10 @@ export const FlowchartView: React.FC = () => {
               </button>
               <button type="button" onClick={handleCopyRef} className="wb-btn-outline py-1 px-2 text-xs">
                 <Copy className="w-3.5 h-3.5" /> 引用
+              </button>
+              <button type="button" title="移动到文件夹" aria-label="移动到文件夹"
+                onClick={() => setMoveDocOpen(true)} className="wb-btn-outline p-1.5">
+                <FolderInput className="w-3.5 h-3.5" />
               </button>
               <button type="button" onClick={() => setDeleteConfirmOpen(true)} title="删除流程图" className="wb-btn-outline p-1.5 text-txt-muted hover:text-danger">
                 <Trash2 className="w-3.5 h-3.5" />
@@ -758,6 +825,12 @@ export const FlowchartView: React.FC = () => {
             </>
           )}
         </aside>
+      )}
+
+      {moveDocOpen && doc && (
+        <KnowledgeMoveDialog title={doc.title} folders={folders}
+          currentFolder={list.find((item) => item.id === doc.id)?.folder ?? ''}
+          onMove={handleMoveDoc} onClose={() => setMoveDocOpen(false)} />
       )}
 
       <Modal

@@ -550,6 +550,7 @@ export interface FlowchartDocument {
 
 export interface DiagramMeta {
   id: string;
+  folder: string;
   kind: DiagramKind;
   title: string;
   path: string;
@@ -770,6 +771,9 @@ export interface WorkbenchAPI {
     remove: (relPath: string) => Promise<void>;
     createFolder: (folderPath: string) => Promise<string>;
     listFolders: () => Promise<string[]>;
+    renameFolder: (folder: string, name: string) => Promise<string>;
+    deleteFolder: (folder: string) => Promise<void>;
+    move: (relPath: string, folder: string) => Promise<NoteDetail>;
     getBacklinks: (notePath: string, title: string) => Promise<BacklinkItem[]>;
     saveAsset: (payload: {
       filename: string;
@@ -778,10 +782,15 @@ export interface WorkbenchAPI {
   };
   diagrams: {
     list: (kind?: DiagramKind) => Promise<DiagramMeta[]>;
+    listFolders: (kind: DiagramKind) => Promise<string[]>;
+    createFolder: (kind: DiagramKind, folder: string) => Promise<string>;
+    renameFolder: (kind: DiagramKind, folder: string, name: string) => Promise<string>;
+    deleteFolder: (kind: DiagramKind, folder: string) => Promise<void>;
+    move: (kind: DiagramKind, id: string, folder: string) => Promise<string>;
     getMindMap: (id: string) => Promise<MindMapDocument>;
-    saveMindMap: (doc: MindMapDocument) => Promise<MindMapDocument>;
+    saveMindMap: (doc: MindMapDocument, folder?: string) => Promise<MindMapDocument>;
     getFlowchart: (id: string) => Promise<FlowchartDocument>;
-    saveFlowchart: (doc: FlowchartDocument) => Promise<FlowchartDocument>;
+    saveFlowchart: (doc: FlowchartDocument, folder?: string) => Promise<FlowchartDocument>;
     remove: (kind: DiagramKind, id: string) => Promise<void>;
   };
   search: {
