@@ -5,6 +5,7 @@ import { ipcMain } from 'electron';
 import { getDb } from '../db/database';
 import { parseMarkdownFile, serializeFrontmatter } from '../utils/markdownMeta';
 import { normalizeRelPath, resolveSafeSubPath, sanitizeFileName } from '../workspace';
+import { createKnowledgeFolder, deleteKnowledgeFolder, listKnowledgeFolders, renameKnowledgeFolder, resolveKnowledgeFolder } from '../utils/knowledgeFolders';
 
 export function computeNoteHash(raw: string): string {
   return crypto.createHash('sha256').update(raw, 'utf-8').digest('hex');
@@ -53,21 +54,6 @@ function hydrateNoteMeta(row: RawNoteRow) {
     updated_at: row.updated_at,
     created_at: row.created_at,
   };
-}
-
-function listAllFolders(notesRoot: string): string[] {
-  const folders = new Set<string>();
-  function walk(dir: string) {
-    if (!fs.existsSync(dir)) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || !entry.isDirectory()) continue;
-      const full = path.join(dir, entry.name);
-      folders.add(normalizeRelPath(path.relative(notesRoot, full)));
-      walk(full);
-    }
-  }
-  walk(notesRoot);
-  return Array.from(folders).sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
 export function upsertNoteIndexRecord(relPath: string, fullPath: string, raw: string) {
@@ -241,6 +227,51 @@ export function saveNoteWithConflictCheck(
   };
 }
 
+/** Move without changing the note's title, content, frontmatter or filename. */
+export function moveNoteToFolder(root: string, relPath: string, folder: string) {
+  const oldRel = normalizeRelPath(relPath);
+  const oldFull = resolveSafeSubPath(root, oldRel, { requireChild: true });
+  if (!oldRel.toLowerCase().endsWith('.md') || !fs.existsSync(oldFull) || !fs.lstatSync(oldFull).isFile()) {
+    throw new Error('笔记不存在');
+  }
+  const destination = resolveKnowledgeFolder(root, folder);
+  const newFull = resolveSafeSubPath(root, path.relative(root, path.join(destination, path.basename(oldFull))), { requireChild: true });
+  const newRel = normalizeRelPath(path.relative(root, newFull));
+  if (newFull === oldFull) return readNoteDetailFromDisk(root, oldRel);
+  if (fs.existsSync(newFull)) throw new Error('目标文件夹已存在同名笔记');
+  const raw = fs.readFileSync(oldFull, 'utf-8');
+  const db = getDb();
+  fs.renameSync(oldFull, newFull);
+  try {
+    return db.transaction(() => {
+      const saved = upsertNoteIndexRecord(newRel, newFull, raw);
+      db.run('DELETE FROM notes_index WHERE path = ?', [oldRel]);
+      db.run('UPDATE todos SET linked_note_path = ? WHERE linked_note_path = ?', [newRel, oldRel]);
+      return saved;
+    });
+  } catch (err) {
+    fs.renameSync(newFull, oldFull);
+    throw err;
+  }
+}
+
+export function renameNoteFolder(root: string, folder: string, name: string): string {
+  return renameKnowledgeFolder(root, folder, name, (oldFolder, newFolder) => {
+    const db = getDb();
+    const prefix = `${oldFolder}/`;
+    const newPrefix = `${newFolder}/`;
+    db.transaction(() => {
+      // Exact path-segment matching (not LIKE, so % and _ cannot match siblings).
+      db.run(`UPDATE notes_index SET path = ? || substr(path, length(?) + 1),
+        folder = ? || substr(folder, length(?) + 1)
+        WHERE substr(path, 1, length(?)) = ?`,
+      [newPrefix, prefix, newFolder, oldFolder, prefix, prefix]);
+      db.run(`UPDATE todos SET linked_note_path = ? || substr(linked_note_path, length(?) + 1)
+        WHERE substr(linked_note_path, 1, length(?)) = ?`, [newPrefix, prefix, prefix, prefix]);
+    });
+  });
+}
+
 export function registerNotesIpc(getWorkspacePath: () => string): void {
   const notesRoot = () => path.join(getWorkspacePath(), 'notes');
   const assetsRoot = () => path.join(getWorkspacePath(), 'assets');
@@ -256,23 +287,11 @@ export function registerNotesIpc(getWorkspacePath: () => string): void {
     return rows.map(hydrateNoteMeta);
   });
 
-  ipcMain.handle('notes:listFolders', () => {
-    return listAllFolders(notesRoot());
-  });
-
-  ipcMain.handle('notes:createFolder', (_e, folderPath: string) => {
-    const rawSegs = String(folderPath || '')
-      .split(/[\\/]/)
-      .map((seg) => seg.trim())
-      .filter((seg) => seg.length > 0 && !/^[.]+$/.test(seg));
-    if (rawSegs.length === 0) {
-      throw new Error('文件夹名称不能为空');
-    }
-    const cleaned = normalizeRelPath(rawSegs.map((seg) => sanitizeFileName(seg)).join('/'));
-    const full = resolveSafeSubPath(notesRoot(), cleaned);
-    fs.mkdirSync(full, { recursive: true });
-    return cleaned;
-  });
+  ipcMain.handle('notes:listFolders', () => listKnowledgeFolders(notesRoot()));
+  ipcMain.handle('notes:createFolder', (_e, folderPath: string) => createKnowledgeFolder(notesRoot(), folderPath));
+  ipcMain.handle('notes:renameFolder', (_e, folder: string, name: string) => renameNoteFolder(notesRoot(), folder, name));
+  ipcMain.handle('notes:deleteFolder', (_e, folderPath: string) => deleteKnowledgeFolder(notesRoot(), folderPath));
+  ipcMain.handle('notes:move', (_e, relPath: string, folder: string) => moveNoteToFolder(notesRoot(), relPath, folder));
 
   ipcMain.handle('notes:get', (_e, relPath: string) => {
     return readNoteDetailFromDisk(notesRoot(), relPath);

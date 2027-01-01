@@ -35,6 +35,9 @@ export const Modal: React.FC<ModalProps> = ({
       onMouseDown={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className={`w-full ${maxWidthClass} bg-card border border-border rounded-2xl shadow-float overflow-hidden animate-in`}
         onMouseDown={(e) => e.stopPropagation()}
       >

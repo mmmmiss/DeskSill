@@ -4,8 +4,7 @@ import {
   CopyPlus,
   FilePlus2,
   FileText,
-  Folder,
-  FolderPlus,
+  FolderInput,
   PanelRightClose,
   PanelRightOpen,
   Pin,
@@ -15,6 +14,8 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Modal } from '../../components/common/Modal';
+import { WbSelect } from '../../components/common/WbSelect';
+import { ALL_KNOWLEDGE_FOLDERS, KnowledgeFolders, KnowledgeMoveDialog, knowledgeFolderSelection, matchesKnowledgeFolder, rebaseKnowledgePath, startKnowledgeDocumentDrag } from '../../components/common/KnowledgeFolders';
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../core/templates';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
@@ -253,8 +254,9 @@ export const NotesView: React.FC = () => {
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteFolder, setNewNoteFolder] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<NoteTemplate>(NOTE_TEMPLATES[1]);
-  const [newFolderModalOpen, setNewFolderModalOpen] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
+  const [moveNoteOpen, setMoveNoteOpen] = useState(false);
+  const [pathMutationBusy, setPathMutationBusy] = useState(false);
+  const pathMutationRef = useRef(false);
   const [deleteConfirmNote, setDeleteConfirmNote] = useState<NoteDetail | null>(null);
   const [conflictState, setConflictState] = useState<NoteConflictState | null>(null);
   const [resolvingConflict, setResolvingConflict] = useState(false);
@@ -268,6 +270,7 @@ export const NotesView: React.FC = () => {
   const openSeqRef = useRef(0);
   const saveSeqRef = useRef(0);
   const creatingRef = useRef(false);
+  const saveInFlightRef = useRef<Promise<'ok' | 'conflict' | 'skipped' | 'error'> | null>(null);
 
   useEffect(() => {
     activeNotePathRef.current = activeNote?.path ?? null;
@@ -349,16 +352,29 @@ export const NotesView: React.FC = () => {
     [loadList, pushToast]
   );
 
+  // Serialize note writes so a document cannot move while a previous save is in flight.
+  const queueSave = useCallback((payload: PendingNoteSave) => {
+    const previous = saveInFlightRef.current;
+    const next = previous
+      ? previous.then(() => executeSave(payload))
+      : executeSave(payload);
+    saveInFlightRef.current = next;
+    void next.finally(() => {
+      if (saveInFlightRef.current === next) saveInFlightRef.current = null;
+    });
+    return next;
+  }, [executeSave]);
+
   const flushPendingSave = useCallback(async () => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
     const pending = pendingSaveRef.current;
-    if (!pending) return 'ok' as const;
     pendingSaveRef.current = null;
-    return executeSave(pending);
-  }, [executeSave]);
+    if (pending) return queueSave(pending);
+    return saveInFlightRef.current ?? 'ok' as const;
+  }, [queueSave]);
 
   const flushPendingSaveRef = useRef(flushPendingSave);
   flushPendingSaveRef.current = flushPendingSave;
@@ -376,7 +392,9 @@ export const NotesView: React.FC = () => {
 
   const openNote = useCallback(
     async (relPath: string) => {
+      if (pathMutationRef.current) return;
       await flushPendingSave();
+      if (pathMutationRef.current) return;
       const mySeq = ++openSeqRef.current;
       try {
         const detail = await window.workbenchAPI.notes.get(relPath);
@@ -413,9 +431,10 @@ export const NotesView: React.FC = () => {
     if (nav.notePath) {
       void openNote(nav.notePath);
     } else if (nav.action === 'new-note') {
+      setNewNoteFolder(activeFolder === ALL_KNOWLEDGE_FOLDERS ? '' : activeFolder);
       setNewNoteModalOpen(true);
     }
-  }, [pendingNavigation, consumePendingNavigation, openNote]);
+  }, [pendingNavigation, consumePendingNavigation, openNote, activeFolder]);
 
   useEffect(() => {
     loadList().then((list) => {
@@ -441,11 +460,7 @@ export const NotesView: React.FC = () => {
     const q = searchText.trim().toLowerCase();
     return notes.filter((n) => {
       if (activeTag && !n.tags.includes(activeTag)) return false;
-      if (activeFolder !== '__ALL__') {
-        if (activeFolder === '' ? n.folder !== '' : n.folder !== activeFolder && !n.folder.startsWith(`${activeFolder}/`)) {
-          return false;
-        }
-      }
+      if (!matchesKnowledgeFolder(n.folder, activeFolder)) return false;
       if (q) {
         return (
           n.title.toLowerCase().includes(q) ||
@@ -471,10 +486,10 @@ export const NotesView: React.FC = () => {
         if (deletedPathsRef.current.has(relPath) || activeNotePathRef.current !== relPath) {
           return;
         }
-        void executeSave(payload);
+        void queueSave(payload);
       }, 450);
     },
-    [executeSave]
+    [queueSave]
   );
 
   const handleResolveConflict = async (mode: 'keep-local' | 'use-disk' | 'save-copy') => {
@@ -632,7 +647,7 @@ export const NotesView: React.FC = () => {
     try {
       await flushPendingSave();
       const title = newNoteTitle.trim() || selectedTemplate.name;
-      const folder = newNoteFolder.trim() || selectedTemplate.defaultFolder;
+      const folder = newNoteFolder.trim();
       const content = selectedTemplate.content
         ? `# ${title}\n\n${selectedTemplate.content}`
         : `# ${title}\n\n`;
@@ -644,6 +659,9 @@ export const NotesView: React.FC = () => {
       });
       setNewNoteModalOpen(false);
       setNewNoteTitle('');
+      setActiveFolder(knowledgeFolderSelection(created.folder));
+      setActiveTag(null);
+      setSearchText('');
       await loadList();
       await openNote(created.path);
       bumpNotes();
@@ -655,17 +673,99 @@ export const NotesView: React.FC = () => {
     }
   };
 
-  const handleCreateFolder = async () => {
-    if (!newFolderName.trim()) return;
+  const handleCreateFolder = async (folder: string) => {
+    const created = await window.workbenchAPI.notes.createFolder(folder);
+    await loadList();
+    setActiveFolder(created);
+    setActiveTag(null);
+    setSearchText('');
+    pushToast('已新建文件夹', 'success');
+  };
+
+  const handleDeleteFolder = async (folder: string) => {
+    await window.workbenchAPI.notes.deleteFolder(folder);
+    if (activeFolder === folder) setActiveFolder(ALL_KNOWLEDGE_FOLDERS);
+    await loadList();
+    pushToast('已删除文件夹', 'success');
+  };
+
+  // A path mutation must never race a pending write to the old path. The view
+  // is briefly inert while the edit buffer is flushed and filesystem IPC runs.
+  const withNotePathMutation = async <T,>(operation: () => Promise<T>): Promise<T> => {
+    if (pathMutationRef.current) throw new Error('正在更新文件路径，请稍后再试');
+    pathMutationRef.current = true;
+    setPathMutationBusy(true);
     try {
-      await window.workbenchAPI.notes.createFolder(newFolderName.trim());
-      setNewFolderName('');
-      setNewFolderModalOpen(false);
-      void loadList();
-      pushToast('已新建文件夹', 'success');
-    } catch (err) {
-      pushToast(`创建文件夹失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+      if (conflictState) throw new Error('请先解决笔记保存问题');
+      // Invalidate any already-started open operation before changing paths.
+      ++openSeqRef.current;
+      const hadPending = pendingSaveRef.current !== null;
+      const result = await flushPendingSave();
+      if (result !== 'ok') throw new Error('请先解决笔记保存问题');
+      // Retry an earlier failed write even when there is no timer left to flush.
+      if (activeNote && saveState === 'unsaved' && !hadPending) {
+        const saved = await queueSave({ path: activeNote.path, title: draftTitle, tagsStr: draftTags,
+          content: draftContent, pinned: activeNotePinnedRef.current, seq: ++saveSeqRef.current });
+        if (saved !== 'ok') throw new Error('请先解决笔记保存问题');
+      }
+      // An editor blur may have scheduled one final write as the view became inert.
+      while (pendingSaveRef.current || saveInFlightRef.current) {
+        if (await flushPendingSave() !== 'ok') throw new Error('请先解决笔记保存问题');
+      }
+      return await operation();
+    } finally {
+      pathMutationRef.current = false;
+      setPathMutationBusy(false);
     }
+  };
+
+  const updateCurrentNotePath = (oldPath: string, newPath: string, folder: string, detail?: NoteDetail) => {
+    if (oldPath === newPath || activeNotePathRef.current !== oldPath) return;
+    deletedPathsRef.current.add(oldPath);
+    deletedPathsRef.current.delete(newPath);
+    activeNotePathRef.current = newPath;
+    if (detail) baseHashRef.current = detail.contentHash;
+    // Keep existing drafts and editor contents; only update document identity.
+    setActiveNote((previous) => previous?.path === oldPath
+      ? (detail ?? { ...previous, path: newPath, folder }) : previous);
+    setBacklinks([]);
+    void window.workbenchAPI.notes.getBacklinks(newPath, detail?.title ?? draftTitle).then((links) => {
+      if (activeNotePathRef.current === newPath) setBacklinks(links);
+    }).catch(() => {});
+  };
+
+  const handleRenameFolder = (folder: string, name: string) => withNotePathMutation(async () => {
+    const renamed = await window.workbenchAPI.notes.renameFolder(folder, name);
+    const currentPath = activeNotePathRef.current;
+    if (currentPath) {
+      const newPath = rebaseKnowledgePath(currentPath, folder, renamed);
+      updateCurrentNotePath(currentPath, newPath, newPath.slice(0, newPath.lastIndexOf('/')));
+    }
+    setActiveFolder((current) => rebaseKnowledgePath(current, folder, renamed));
+    await loadList();
+    bumpNotes();
+    useDataStore.getState().bumpTodos();
+    pushToast('已重命名文件夹', 'success');
+    return renamed;
+  });
+
+  const handleMoveDocument = (oldPath: string, folder: string) => withNotePathMutation(async () => {
+    const note = notes.find((entry) => entry.path === oldPath);
+    if (!note) throw new Error('笔记不存在');
+    if (note.folder === folder) return;
+    const moved = await window.workbenchAPI.notes.move(oldPath, folder);
+    updateCurrentNotePath(oldPath, moved.path, moved.folder, moved);
+    await loadList();
+    setActiveFolder(knowledgeFolderSelection(moved.folder));
+    setActiveTag(null);
+    setSearchText('');
+    bumpNotes();
+    useDataStore.getState().bumpTodos();
+    pushToast('已移动笔记', 'success');
+  });
+
+  const handleMoveNote = async (folder: string) => {
+    if (activeNote) await handleMoveDocument(activeNote.path, folder);
   };
 
   const handleConfirmDeleteNote = async () => {
@@ -719,7 +819,7 @@ export const NotesView: React.FC = () => {
           : '已本地保存';
 
   return (
-    <div className="h-full flex overflow-hidden">
+    <div className="h-full flex overflow-hidden" inert={pathMutationBusy}>
       {/* Left Sidebar: Folders, Tags & Note List */}
       <aside className="w-[260px] shrink-0 border-r border-border bg-sidebar flex flex-col overflow-hidden">
         <div className="p-3 border-b border-border space-y-2">
@@ -727,20 +827,12 @@ export const NotesView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setNewNoteFolder(activeFolder !== '__ALL__' ? activeFolder : '');
+                setNewNoteFolder(activeFolder === ALL_KNOWLEDGE_FOLDERS ? '' : activeFolder);
                 setNewNoteModalOpen(true);
               }}
               className="wb-btn-primary flex-1 text-xs py-1.5"
             >
               <FilePlus2 className="w-3.5 h-3.5" /> 新建笔记
-            </button>
-            <button
-              type="button"
-              title="新建文件夹"
-              onClick={() => setNewFolderModalOpen(true)}
-              className="wb-btn-outline p-1.5"
-            >
-              <FolderPlus className="w-4 h-4" />
             </button>
           </div>
           <div className="relative">
@@ -756,42 +848,18 @@ export const NotesView: React.FC = () => {
 
         {/* Folders & Tags */}
         <div className="px-2.5 py-2 border-b border-border max-h-[190px] overflow-y-auto space-y-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveFolder('__ALL__');
-              setActiveTag(null);
-            }}
-            className={`w-full flex items-center justify-between px-2 py-1 rounded-lg text-xs transition ${
-              activeFolder === '__ALL__' && !activeTag
-                ? 'bg-primary-soft text-primary font-medium'
-                : 'text-txt-secondary hover:bg-hover'
-            }`}
-          >
-            <span className="flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5" /> 全部笔记
-            </span>
-            <span className="text-[10px] opacity-70">{notes.length}</span>
-          </button>
-
-          {folders.map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => {
-                setActiveFolder(f);
-                setActiveTag(null);
-              }}
-              className={`w-full flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs truncate transition ${
-                activeFolder === f
-                  ? 'bg-primary-soft text-primary font-medium'
-                  : 'text-txt-secondary hover:bg-hover'
-              }`}
-            >
-              <Folder className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{f}</span>
-            </button>
-          ))}
+          <KnowledgeFolders
+            scope="notes"
+            folders={folders}
+            documentFolders={notes.map((n) => n.folder)}
+            activeFolder={activeFolder}
+            allLabel="全部笔记"
+            onSelect={(folder) => { setActiveFolder(folder); setActiveTag(null); }}
+            onCreate={handleCreateFolder}
+            onDelete={handleDeleteFolder}
+            onRename={handleRenameFolder}
+            onMoveDocument={handleMoveDocument}
+          />
 
           {allTags.length > 0 && (
             <div className="pt-2 flex flex-wrap gap-1 px-1">
@@ -826,7 +894,10 @@ export const NotesView: React.FC = () => {
                   key={n.path}
                   type="button"
                   onClick={() => openNote(n.path)}
-                  className={`w-full p-2.5 rounded-xl text-left transition ${
+                  draggable
+                  title={`${n.title}（拖拽到文件夹可移动）`}
+                  onDragStart={(event) => startKnowledgeDocumentDrag(event, 'notes', n.path, n.folder)}
+                  className={`w-full p-2.5 rounded-xl text-left cursor-grab active:cursor-grabbing transition ${
                     selected
                       ? 'bg-primary-soft border border-primary/25'
                       : 'hover:bg-hover border border-transparent'
@@ -842,7 +913,7 @@ export const NotesView: React.FC = () => {
                     {n.excerpt || '空白笔记'}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-txt-muted mt-1.5">
-                    <span>{n.folder || '根目录'}</span>
+                    <span>{n.folder || '未分类'}</span>
                     <span>{n.word_count} 字</span>
                   </div>
                 </button>
@@ -906,6 +977,11 @@ export const NotesView: React.FC = () => {
               >
                 <Pin className="w-4 h-4" />
               </button>
+              <button type="button" title="移动到文件夹" aria-label="移动到文件夹"
+                onClick={() => setMoveNoteOpen(true)}
+                className="p-1.5 rounded-lg text-txt-muted hover:text-primary hover:bg-hover transition">
+                <FolderInput className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 title="删除笔记"
@@ -949,7 +1025,7 @@ export const NotesView: React.FC = () => {
             icon={<FileText className="w-6 h-6" />}
             title="选择或新建一篇知识笔记"
             action={
-              <button type="button" onClick={() => setNewNoteModalOpen(true)} className="wb-btn-primary">
+              <button type="button" onClick={() => { setNewNoteFolder(activeFolder === ALL_KNOWLEDGE_FOLDERS ? '' : activeFolder); setNewNoteModalOpen(true); }} className="wb-btn-primary">
                 <FilePlus2 className="w-4 h-4" /> 新建笔记
               </button>
             }
@@ -993,11 +1069,11 @@ export const NotesView: React.FC = () => {
             </div>
             <div>
               <label className="text-xs text-txt-muted block mb-1">存放文件夹</label>
-              <input
+              <WbSelect
+                className="w-full"
                 value={newNoteFolder}
-                onChange={(e) => setNewNoteFolder(e.target.value)}
-                placeholder={selectedTemplate.defaultFolder || '默认根目录'}
-                className="wb-input"
+                onChange={setNewNoteFolder}
+                options={[{ value: '', label: '不归入文件夹' }, ...folders.map((f) => ({ value: f, label: f }))]}
               />
             </div>
           </div>
@@ -1041,34 +1117,11 @@ export const NotesView: React.FC = () => {
         </div>
       </Modal>
 
-      {/* New folder modal */}
-      <Modal
-        open={newFolderModalOpen}
-        title="新建笔记文件夹"
-        maxWidthClass="max-w-sm"
-        onClose={() => setNewFolderModalOpen(false)}
-      >
-        <div className="space-y-4">
-          <input
-            autoFocus
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCreateFolder();
-            }}
-            placeholder="例如：计算机基础/操作系统"
-            className="wb-input"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setNewFolderModalOpen(false)} className="wb-btn-outline">
-              取消
-            </button>
-            <button type="button" onClick={handleCreateFolder} className="wb-btn-primary">
-              创建文件夹
-            </button>
-          </div>
-        </div>
-      </Modal>
+      {moveNoteOpen && activeNote && (
+        <KnowledgeMoveDialog title={activeNote.title} folders={folders}
+          currentFolder={activeNote.folder} onMove={handleMoveNote}
+          onClose={() => setMoveNoteOpen(false)} />
+      )}
 
       {/* Delete confirmation modal */}
       <Modal

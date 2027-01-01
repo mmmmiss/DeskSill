@@ -2,7 +2,6 @@ export interface NoteTemplate {
   id: string;
   name: string;
   description: string;
-  defaultFolder: string;
   defaultTags: string[];
   badge: string;
   content: string;
@@ -18,7 +17,6 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'blank',
     name: '空白笔记',
     description: '空白画布',
-    defaultFolder: '',
     defaultTags: [],
     badge: '通用',
     content: '',
@@ -27,7 +25,6 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'cornell',
     name: '康奈尔学习笔记',
     description: '线索提问 + 记录要点 + 三句话总结',
-    defaultFolder: '学习笔记',
     defaultTags: ['康奈尔', '学习'],
     badge: '推荐',
     get content(): string {
@@ -66,7 +63,6 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'feynman',
     name: '费曼学习法复盘',
     description: '以教促学，通过讲解定位知识盲区',
-    defaultFolder: '学习笔记',
     defaultTags: ['费曼法', '深度理解'],
     badge: '理解',
     get content(): string {
@@ -99,7 +95,6 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'mistake',
     name: '错题复盘卡片',
     description: '记录错误原因、正确思路与避坑口诀',
-    defaultFolder: '错题本',
     defaultTags: ['错题复盘'],
     badge: '复盘',
     get content(): string {
@@ -139,7 +134,6 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'reading',
     name: '读书 / 课程笔记',
     description: '提炼核心观点、金句摘录与行动项',
-    defaultFolder: '读书笔记',
     defaultTags: ['阅读'],
     badge: '输入',
     get content(): string {
