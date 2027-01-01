@@ -75,7 +75,20 @@ describe('focusScreen v2 config migration', () => {
     expect(focusScreen.ambientSound).toBe('rain');
     expect(focusScreen.ambientVolume).toBe(0.72);
     expect(focusScreen.useCustomVideoAudio).toBe(false);
+    expect(focusScreen.exitMode).toBe('move');
     expect(focusScreen.mouseExitSensitivity).toBe('low');
+  });
+
+  it('preserves click exitMode in v2 config', () => {
+    const defaults = getDefaultConfig().focusScreen;
+    const { focusScreen } = migrateFocusScreenSettings(
+      {
+        focusUiVersion: 2,
+        exitMode: 'click',
+      },
+      defaults
+    );
+    expect(focusScreen.exitMode).toBe('click');
   });
 
   it('preserves custom: wallpaper sceneId during v1 -> v2 migration', () => {

@@ -24,6 +24,7 @@ export const ALLOWED_PERMISSIONS: PluginPermission[] = [
   'pomodoro:read',
   'checkin:read',
   'navigate',
+  'openExternal',
 ];
 
 const ALLOWED_PERMISSION_SET = new Set<string>(ALLOWED_PERMISSIONS);

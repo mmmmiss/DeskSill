@@ -128,6 +128,8 @@ const api = {
       ipcRenderer.invoke('plugins:kvSet', pluginId, key, value),
     kvDelete: (pluginId: string, key: string) => ipcRenderer.invoke('plugins:kvDelete', pluginId, key),
     kvList: (pluginId: string) => ipcRenderer.invoke('plugins:kvList', pluginId),
+    openExternal: (pluginId: string, url: string) =>
+      ipcRenderer.invoke('plugins:openExternal', pluginId, url),
   },
   wallpapers: {
     list: () => ipcRenderer.invoke('wallpapers:list'),

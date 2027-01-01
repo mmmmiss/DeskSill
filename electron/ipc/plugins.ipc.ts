@@ -1,5 +1,9 @@
-import { dialog, ipcMain, shell } from 'electron';
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { loadConfig, updateConfig } from '../config';
+import {
+  checkPluginExternalRateLimit,
+  validatePluginExternalUrl,
+} from '../plugins/externalUrlGuard';
 import {
   getPluginsRoot,
   installExamplePlugin,
@@ -122,17 +126,25 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
       const dashId = `plugin:${pluginId}`;
       const hasDisabled = cfg.disabledPlugins.includes(pluginId);
       const hasDashCard = cfg.dashboard.cards.some((c) => c.id === dashId);
-      if (hasDisabled || hasDashCard) {
+      const hasTrusted = Boolean(cfg.trustedExternalProtocols?.[pluginId]);
+      if (hasDisabled || hasDashCard || hasTrusted) {
+        const nextTrusted = hasTrusted
+          ? { ...(cfg.trustedExternalProtocols || {}) }
+          : undefined;
+        if (nextTrusted) delete nextTrusted[pluginId];
         updateConfig({
-          disabledPlugins: hasDisabled
-            ? cfg.disabledPlugins.filter((id) => id !== pluginId)
-            : cfg.disabledPlugins,
-          dashboard: hasDashCard
+          ...(hasDisabled
+            ? { disabledPlugins: cfg.disabledPlugins.filter((id) => id !== pluginId) }
+            : {}),
+          ...(hasDashCard
             ? {
-                ...cfg.dashboard,
-                cards: cfg.dashboard.cards.filter((c) => c.id !== dashId),
+                dashboard: {
+                  ...cfg.dashboard,
+                  cards: cfg.dashboard.cards.filter((c) => c.id !== dashId),
+                },
               }
-            : cfg.dashboard,
+            : {}),
+          ...(nextTrusted ? { trustedExternalProtocols: nextTrusted } : {}),
         });
       }
     }
@@ -162,4 +174,70 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
     pluginKvDelete(pluginId, key)
   );
   ipcMain.handle('plugins:kvList', (_e, pluginId: string) => pluginKvList(pluginId));
+
+  ipcMain.handle(
+    'plugins:openExternal',
+    async (_e, pluginId: string, rawUrl: string): Promise<{ ok: boolean; error?: string; canceled?: boolean }> => {
+      const id = String(pluginId || '').trim();
+      if (!id) return { ok: false, error: '无效的插件标识' };
+
+      const cfg = loadConfig();
+      const plugin = listInstalledPlugins(ctx.getWorkspacePath(), cfg.disabledPlugins).find(
+        (p) => p.manifest.id === id
+      );
+      if (!plugin || !plugin.enabled || plugin.error) {
+        return { ok: false, error: '插件未启用或不存在' };
+      }
+      if (!plugin.manifest.permissions.includes('openExternal')) {
+        return { ok: false, error: `插件「${plugin.manifest.name}」未声明 openExternal 权限` };
+      }
+
+      const rate = checkPluginExternalRateLimit(id);
+      if (!rate.ok) return rate;
+
+      const validated = validatePluginExternalUrl(rawUrl);
+      if (!validated.ok) return validated;
+
+      if (validated.kind === 'app') {
+        const trustedList = cfg.trustedExternalProtocols?.[id] || [];
+        if (!trustedList.includes(validated.protocol)) {
+          const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+          const promptOpts = {
+            type: 'question' as const,
+            buttons: ['允许打开', '取消'],
+            defaultId: 0,
+            cancelId: 1,
+            title: '允许插件打开本地应用',
+            message: `插件「${plugin.manifest.name}」请求调用外部应用（${validated.protocol}://）`,
+            detail: `目标链接：${validated.url}`,
+            checkboxLabel: `记住此插件的 ${validated.protocol}:// 协议授权`,
+            checkboxChecked: true,
+          };
+          const res = win
+            ? await dialog.showMessageBox(win, promptOpts)
+            : await dialog.showMessageBox(promptOpts);
+
+          if (res.response !== 0) {
+            return { ok: false, canceled: true, error: '用户已取消打开外部应用' };
+          }
+          if (res.checkboxChecked) {
+            const existing = cfg.trustedExternalProtocols || {};
+            updateConfig({
+              trustedExternalProtocols: {
+                ...existing,
+                [id]: Array.from(new Set([...trustedList, validated.protocol])),
+              },
+            });
+          }
+        }
+      }
+
+      try {
+        await shell.openExternal(validated.url);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: '无法打开目标链接，请确认已安装对应应用' };
+      }
+    }
+  );
 }

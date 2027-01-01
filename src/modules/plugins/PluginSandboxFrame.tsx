@@ -270,6 +270,19 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
             data = true;
             break;
           }
+          case 'openExternal': {
+            requirePerm('openExternal');
+            const targetUrl = String(params.url || '').trim();
+            if (!targetUrl) {
+              throw new Error('openExternal 需要提供目标链接 url');
+            }
+            const res = await window.workbenchAPI.plugins.openExternal(pluginId, targetUrl);
+            if (!res.ok) {
+              throw new Error(res.error || '打开外部链接失败');
+            }
+            data = true;
+            break;
+          }
           default:
             throw new Error(`未知 SDK 方法：${method}`);
         }

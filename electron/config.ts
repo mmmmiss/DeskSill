@@ -164,6 +164,8 @@ export type FocusHudPosition = 'bottom-left' | 'top-left' | 'bottom-center';
 
 export type FocusMusicPlayMode = 'list' | 'single' | 'shuffle';
 
+export type FocusExitMode = 'move' | 'click';
+
 export interface FocusScreenSettings {
   autoEnterOnFocus: boolean;
   sceneId: string;
@@ -175,6 +177,7 @@ export interface FocusScreenSettings {
   ambientSound: AmbientSoundType;
   ambientVolume: number;
   useCustomVideoAudio: boolean;
+  exitMode?: FocusExitMode;
   mouseExitSensitivity: 'low' | 'medium' | 'high';
   overlayDim: number;
   dndAutoOnFocus?: boolean;
@@ -218,6 +221,26 @@ export interface AppConfig {
   focusScreen: FocusScreenSettings;
   dashboard: DashboardSettings;
   updates: UpdateSettings;
+  trustedExternalProtocols?: Record<string, string[]>;
+}
+
+function sanitizeTrustedExternalProtocols(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string[]> = {};
+  for (const [pluginId, protos] of Object.entries(raw as Record<string, unknown>)) {
+    const id = pluginId.trim();
+    if (!id || !Array.isArray(protos)) continue;
+    const clean = Array.from(
+      new Set(
+        protos
+          .filter((p): p is string => typeof p === 'string')
+          .map((p) => p.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    if (clean.length > 0) out[id] = clean;
+  }
+  return out;
 }
 
 export function isPortableMode(): boolean {
@@ -270,7 +293,8 @@ export function getDefaultConfig(): AppConfig {
       ambientSound: 'none',
       ambientVolume: 0.45,
       useCustomVideoAudio: true,
-      mouseExitSensitivity: 'medium',
+      exitMode: 'move',
+      mouseExitSensitivity: 'low',
       overlayDim: 0.05,
       dndAutoOnFocus: false,
       musicTrackId: 'serene-view',
@@ -280,6 +304,7 @@ export function getDefaultConfig(): AppConfig {
     },
     dashboard: getDefaultDashboardSettings(),
     updates: getDefaultUpdateSettings(),
+    trustedExternalProtocols: {},
   };
 }
 
@@ -347,6 +372,7 @@ export function migrateFocusScreenSettings(
           typeof rawFocus?.useCustomVideoAudio === 'boolean'
             ? rawFocus.useCustomVideoAudio
             : defaults.useCustomVideoAudio,
+        exitMode: rawFocus?.exitMode === 'click' ? 'click' : 'move',
         mouseExitSensitivity:
           rawFocus?.mouseExitSensitivity === 'low' ||
           rawFocus?.mouseExitSensitivity === 'medium' ||
@@ -385,6 +411,7 @@ export function migrateFocusScreenSettings(
       ...defaults,
       ...rawFocus,
       wallpaperScope: 'study_only',
+      exitMode: rawFocus?.exitMode === 'click' ? 'click' : 'move',
       hudPosition: hud && VALID_HUD_POSITIONS.has(hud) ? hud : defaults.hudPosition,
       focusUiVersion: FOCUS_UI_VERSION,
     },
@@ -448,6 +475,7 @@ function cloneConfig(cfg: AppConfig): AppConfig {
       cards: cfg.dashboard.cards.map((c) => ({ ...c })),
     },
     updates: { ...cfg.updates },
+    trustedExternalProtocols: sanitizeTrustedExternalProtocols(cfg.trustedExternalProtocols),
   };
 }
 
@@ -587,6 +615,7 @@ export function loadConfig(): AppConfig {
     focusScreen,
     dashboard: sanitizeDashboardSettings(raw.dashboard),
     updates: sanitizeUpdateSettings(raw.updates),
+    trustedExternalProtocols: sanitizeTrustedExternalProtocols(raw.trustedExternalProtocols),
   };
   if (!merged.workspacePath || typeof merged.workspacePath !== 'string') {
     merged.workspacePath = defaults.workspacePath;
@@ -649,6 +678,9 @@ export function updateConfig(patch: Partial<AppConfig>): AppConfig {
     updates: patch.updates !== undefined
       ? sanitizeUpdateSettings({ ...sanitizeUpdateSettings(current.updates), ...patch.updates })
       : sanitizeUpdateSettings(current.updates),
+    trustedExternalProtocols: patch.trustedExternalProtocols !== undefined
+      ? sanitizeTrustedExternalProtocols(patch.trustedExternalProtocols)
+      : sanitizeTrustedExternalProtocols(current.trustedExternalProtocols),
   };
   saveConfig(next);
   return next;

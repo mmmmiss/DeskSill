@@ -196,7 +196,7 @@ export function getPluginSdkScript(): string {
   });
 
   var sdk = {
-    sdkVersion: '1.1',
+    sdkVersion: '1.2',
     mode: pluginMode,
     isWidget: pluginMode === 'widget',
     theme: {
@@ -249,6 +249,9 @@ export function getPluginSdkScript(): string {
     },
     navigate: function (moduleId) {
       return callHost('navigate', { moduleId: String(moduleId) });
+    },
+    openExternal: function (url) {
+      return callHost('openExternal', { url: String(url || '') });
     }
   };
   window.DeskSill = sdk;

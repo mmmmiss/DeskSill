@@ -570,30 +570,65 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
                 </div>
               </div>
 
-              <div className="pt-1.5">
-                <div className="text-[11px] text-white/60 mb-1">滑鼠退出灵敏度</div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { id: 'high', label: '高' },
-                      { id: 'medium', label: '中' },
-                      { id: 'low', label: '低' },
-                    ] as const
-                  ).map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => patchFocus({ mouseExitSensitivity: s.id })}
-                      className={`py-1 rounded-lg border text-[11px] font-medium transition ${
-                        fsCfg.mouseExitSensitivity === s.id
-                          ? 'bg-white text-slate-900 border-white'
-                          : 'bg-white/[0.06] border-white/[0.12] text-white/75 hover:bg-white/[0.14]'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
+              <div className="pt-1.5 space-y-2">
+                <div>
+                  <div className="text-[11px] text-white/60 mb-1">全屏退出方式</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {(
+                      [
+                        { id: 'move', label: '滑动鼠标' },
+                        { id: 'click', label: '左键点击' },
+                      ] as const
+                    ).map((item) => {
+                      const active = (fsCfg.exitMode || 'move') === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => patchFocus({ exitMode: item.id })}
+                          className={`py-1 rounded-lg border text-[11px] font-medium transition ${
+                            active
+                              ? 'bg-white text-slate-900 border-white'
+                              : 'bg-white/[0.06] border-white/[0.12] text-white/75 hover:bg-white/[0.14]'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+
+                {(fsCfg.exitMode || 'move') === 'move' && (
+                  <div>
+                    <div className="text-[11px] text-white/60 mb-1">滑动灵敏度</div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'low', label: '低' },
+                          { id: 'high', label: '高' },
+                        ] as const
+                      ).map((s) => {
+                        const activeSens =
+                          fsCfg.mouseExitSensitivity === 'high' ? 'high' : 'low';
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => patchFocus({ mouseExitSensitivity: s.id })}
+                            className={`py-1 rounded-lg border text-[11px] font-medium transition ${
+                              activeSens === s.id
+                                ? 'bg-white text-slate-900 border-white'
+                                : 'bg-white/[0.06] border-white/[0.12] text-white/75 hover:bg-white/[0.14]'
+                            }`}
+                          >
+                            {s.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </section>

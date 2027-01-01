@@ -127,6 +127,8 @@ export interface DndStatus {
   error?: string | null;
 }
 
+export type FocusExitMode = 'move' | 'click';
+
 export interface FocusScreenSettings {
   autoEnterOnFocus: boolean;
   sceneId: string;
@@ -138,6 +140,7 @@ export interface FocusScreenSettings {
   ambientSound: AmbientSoundType;
   ambientVolume: number;
   useCustomVideoAudio: boolean;
+  exitMode?: FocusExitMode;
   mouseExitSensitivity: 'low' | 'medium' | 'high';
   overlayDim: number;
   dndAutoOnFocus?: boolean;
@@ -165,7 +168,8 @@ export type PluginPermission =
   | 'notes:write'
   | 'pomodoro:read'
   | 'checkin:read'
-  | 'navigate';
+  | 'navigate'
+  | 'openExternal';
 
 export interface PluginWidgetConfig {
   entry?: string;
@@ -259,6 +263,7 @@ export interface AppConfig {
   focusScreen: FocusScreenSettings;
   dashboard: DashboardSettings;
   updates: UpdateSettings;
+  trustedExternalProtocols?: Record<string, string[]>;
 }
 
 export interface CheckinRecord {
@@ -815,6 +820,10 @@ export interface WorkbenchAPI {
     kvSet: (pluginId: string, key: string, value: unknown) => Promise<void>;
     kvDelete: (pluginId: string, key: string) => Promise<void>;
     kvList: (pluginId: string) => Promise<Record<string, unknown>>;
+    openExternal: (
+      pluginId: string,
+      url: string
+    ) => Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
   };
   wallpapers: {
     list: () => Promise<CustomWallpaper[]>;

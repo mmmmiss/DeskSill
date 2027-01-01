@@ -74,6 +74,12 @@ export const PLUGIN_PERMISSION_META: PermissionMeta[] = [
     desc: '跳转至工作台内置页面',
     doc: `- \`await window.DeskSill.navigate('dashboard' | 'checkin' | 'pomodoro' | 'todos' | 'notes' | 'mindmap' | 'flowchart' | 'plugins' | 'settings')\``,
   },
+  {
+    id: 'openExternal',
+    label: '打开外部链接',
+    desc: '跳转到外部网页或本地客户端',
+    doc: `- \`await window.DeskSill.openExternal(url)\`：支持 \`https://\`/\`http://\`（默认浏览器打开）及本地客户端协议（如 \`notion://\`、\`obsidian://\`，首次调用会弹窗请用户确认）；未安装或被取消时会 reject，可捕获后自动降级打开网页版`,
+  },
 ];
 
 const PERMISSION_LABEL_MAP: Record<string, string> = Object.fromEntries(

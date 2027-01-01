@@ -62,10 +62,10 @@ const MODES: Array<{ id: PomodoroMode; label: string }> = [
   { id: 'stopwatch', label: '正计时' },
 ];
 
-const SENSITIVITY_THRESHOLD = {
-  high: 28,
-  medium: 65,
-  low: 140,
+const SENSITIVITY_THRESHOLD: Record<'low' | 'medium' | 'high', number> = {
+  high: 80,
+  medium: 420,
+  low: 420,
 };
 
 export const PomodoroView: React.FC = () => {
@@ -124,6 +124,7 @@ export const PomodoroView: React.FC = () => {
   const dndWrapRef = useRef<HTMLDivElement | null>(null);
   const armedRef = useRef(false);
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
+  const lastMoveAtRef = useRef(0);
   const distRef = useRef(0);
   const exitingRef = useRef(false);
 
@@ -132,10 +133,15 @@ export const PomodoroView: React.FC = () => {
   const showClock = Boolean(fsCfg?.showClock);
   const showCountdown = fsCfg?.showCountdown !== false;
   const showTopic = fsCfg?.showTopic !== false;
-  const sensitivityRef = useRef<FocusScreenSettings['mouseExitSensitivity']>('medium');
+  const exitModeRef = useRef<'move' | 'click'>('move');
+  const sensitivityRef = useRef<FocusScreenSettings['mouseExitSensitivity']>('low');
 
   useEffect(() => {
-    sensitivityRef.current = fsCfg?.mouseExitSensitivity || 'medium';
+    exitModeRef.current = fsCfg?.exitMode === 'click' ? 'click' : 'move';
+  }, [fsCfg?.exitMode]);
+
+  useEffect(() => {
+    sensitivityRef.current = fsCfg?.mouseExitSensitivity === 'high' ? 'high' : 'low';
   }, [fsCfg?.mouseExitSensitivity]);
 
   const load = useCallback(async () => {
@@ -195,6 +201,7 @@ export const PomodoroView: React.FC = () => {
     exitingRef.current = false;
     armedRef.current = false;
     lastPosRef.current = null;
+    lastMoveAtRef.current = 0;
     distRef.current = 0;
     setHideCursor(false);
     setHintFaded(false);
@@ -215,19 +222,31 @@ export const PomodoroView: React.FC = () => {
     }, 4000);
 
     const onMouseMove = (e: MouseEvent) => {
-      if (!armedRef.current || exitingRef.current) return;
-      if (!lastPosRef.current) {
+      if (exitModeRef.current !== 'move' || !armedRef.current || exitingRef.current) return;
+      const nowMs = Date.now();
+      if (!lastPosRef.current || nowMs - lastMoveAtRef.current > 600) {
         lastPosRef.current = { x: e.screenX, y: e.screenY };
+        lastMoveAtRef.current = nowMs;
+        distRef.current = 0;
         return;
       }
       const dx = e.screenX - lastPosRef.current.x;
       const dy = e.screenY - lastPosRef.current.y;
       lastPosRef.current = { x: e.screenX, y: e.screenY };
+      lastMoveAtRef.current = nowMs;
       distRef.current += Math.hypot(dx, dy);
-      const threshold = SENSITIVITY_THRESHOLD[sensitivityRef.current] ?? 65;
+      const threshold = SENSITIVITY_THRESHOLD[sensitivityRef.current] ?? 420;
       if (distRef.current >= threshold) {
         requestExit();
       }
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (exitModeRef.current !== 'click' || e.button !== 0 || !armedRef.current || exitingRef.current) {
+        return;
+      }
+      e.preventDefault();
+      requestExit();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -238,11 +257,13 @@ export const PomodoroView: React.FC = () => {
     };
 
     window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.clearTimeout(armTimer);
       window.clearTimeout(hintTimer);
       window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isImmersive, closeFocusScreen]);
@@ -964,7 +985,9 @@ export const PomodoroView: React.FC = () => {
             hintFaded ? 'opacity-45' : 'opacity-90'
           }`}
         >
-          轻滑鼠标或按 Esc 退出纯净全屏
+          {fsCfg?.exitMode === 'click'
+            ? '点击鼠标左键或按 Esc 退出纯净全屏'
+            : '滑动鼠标或按 Esc 退出纯净全屏'}
         </div>
       )}
 
