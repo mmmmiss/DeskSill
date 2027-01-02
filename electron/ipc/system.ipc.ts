@@ -3,6 +3,7 @@ import type { DndStatus } from '../../src/types/workbench';
 import { isPortableMode, loadConfig, updateConfig, type AppConfig, type FocusScreenSettings } from '../config';
 import { initDatabase } from '../db/database';
 import { seedExamplePluginsIfNeeded } from '../plugins/builtinExamples';
+import { buildBackupFileName } from '../utils/localDate';
 import {
   exportWorkspaceZip,
   initializeWorkspaceData,
@@ -70,10 +71,9 @@ export function registerSystemIpc(ctx: SystemIpcContext): void {
   });
 
   ipcMain.handle('system:exportBackupZip', async () => {
-    const stamp = new Date().toISOString().slice(0, 10);
     const res = await dialog.showSaveDialog({
       title: '导出工作台全量备份',
-      defaultPath: `DeskSill备份-${stamp}.zip`,
+      defaultPath: buildBackupFileName(),
       filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
     });
     if (res.canceled || !res.filePath) return { canceled: true };
