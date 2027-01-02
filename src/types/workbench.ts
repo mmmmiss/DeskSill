@@ -824,6 +824,7 @@ export interface WorkbenchAPI {
       pluginId: string,
       url: string
     ) => Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
+    revokeExternalProtocol: (pluginId: string, protocol?: string) => Promise<AppConfig>;
   };
   wallpapers: {
     list: () => Promise<CustomWallpaper[]>;

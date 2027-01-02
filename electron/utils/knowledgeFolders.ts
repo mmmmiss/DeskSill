@@ -52,12 +52,24 @@ export function resolveKnowledgeFolder(root: string, folder: string): string {
   return full;
 }
 
+const OS_JUNK_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
 /** Deliberately use non-recursive removal, including when contents are unknown to DeskSill. */
 export function deleteKnowledgeFolder(root: string, folder: string): void {
   const relative = normalizeFolderPath(folder);
   const full = resolveSafeSubPath(root, relative, { requireChild: true });
   if (!fs.existsSync(full) || !fs.lstatSync(full).isDirectory()) throw new Error('文件夹不存在');
-  if (fs.readdirSync(full).length > 0) throw new Error('文件夹非空，请先移动或删除其中的文档及子文件夹');
+  const entries = fs.readdirSync(full);
+  const nonJunk = entries.filter((name) => !OS_JUNK_FILES.has(name));
+  if (nonJunk.length > 0) throw new Error('文件夹非空，请先移动或删除其中的文档及子文件夹');
+  for (const name of entries) {
+    const entryPath = path.join(full, name);
+    if (fs.lstatSync(entryPath).isFile()) {
+      fs.unlinkSync(entryPath);
+    } else {
+      throw new Error('文件夹非空，请先移动或删除其中的文档及子文件夹');
+    }
+  }
   fs.rmdirSync(full);
 }
 

@@ -17,6 +17,7 @@ import type {
   UpdateDownloadSource,
   UpdateState,
 } from '../types/workbench';
+import { isCustomFocusMusicId } from '../windows/focusMusic';
 import { useFocusMusicStore } from './useFocusMusicStore';
 
 interface ToastAction {
@@ -272,6 +273,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           dndStatus: dnd || s.dndStatus,
           updateState: updState ?? s.updateState,
         }));
+        useFocusMusicStore.getState().rehydrateCustomTrackFromConfig(get().config?.focusScreen);
       });
     } catch (err) {
       console.error('Failed to init app store:', err);
@@ -326,7 +328,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ plugins, customWallpapers: wps || [], customSounds: nextSounds });
       const musicState = useFocusMusicStore.getState();
       if (
-        musicState.currentTrackId.startsWith('custom:') &&
+        isCustomFocusMusicId(musicState.currentTrackId) &&
         !nextSounds.some((s) => s.id === musicState.currentTrackId)
       ) {
         musicState.handleLocalTrackRemoved(musicState.currentTrackId);

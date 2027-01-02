@@ -107,6 +107,10 @@ export function getAllFocusMusicTracks(customSounds: CustomAudioItem[]): FocusMu
   return [...BUILTIN_FOCUS_MUSIC, ...buildLocalMusicTracks(customSounds)];
 }
 
+export function isCustomFocusMusicId(id: string | undefined | null): boolean {
+  return typeof id === 'string' && id.startsWith('custom:');
+}
+
 export function findFocusMusicTrack(
   id: string | undefined,
   customSounds: CustomAudioItem[]
@@ -114,7 +118,7 @@ export function findFocusMusicTrack(
   if (id) {
     const builtin = BUILTIN_FOCUS_MUSIC.find((t) => t.id === id);
     if (builtin) return builtin;
-    if (id.startsWith('custom:')) {
+    if (isCustomFocusMusicId(id)) {
       const local = customSounds.find((s) => s.id === id);
       if (local) return buildLocalMusicTracks([local])[0];
     }

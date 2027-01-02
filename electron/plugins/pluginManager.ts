@@ -29,7 +29,7 @@ export const ALLOWED_PERMISSIONS: PluginPermission[] = [
 
 const ALLOWED_PERMISSION_SET = new Set<string>(ALLOWED_PERMISSIONS);
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-_]{1,48}$/;
-const RESERVED_IDS = new Set(['__sdk', '__proto__', 'constructor', 'prototype', 'core']);
+const RESERVED_IDS = new Set(['__sdk', 'desksill-sdk', '__proto__', 'constructor', 'prototype', 'core']);
 const EXAMPLE_IDS = new Set(BUILTIN_EXAMPLE_PLUGINS.map((p) => p.manifest.id));
 const MAX_ZIP_FILES = 200;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;

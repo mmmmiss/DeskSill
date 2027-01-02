@@ -23,11 +23,14 @@ export const MIRROR_PREFIXES = [
   'https://ghproxy.net/',
 ] as const;
 
-const ALLOWED_DOWNLOAD_HOSTS = new Set([
-  'github.com',
-  'objects.githubusercontent.com',
-  'release-assets.githubusercontent.com',
-]);
+const ALLOWED_RELEASE_PATH_RE = new RegExp(
+  `^/${GITHUB_OWNER}/${GITHUB_REPO}/releases/(?:download|latest|tag)(?:/|$)`,
+  'i'
+);
+const ALLOWED_RELEASE_ASSET_PATH_RE = new RegExp(
+  `^/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/[^/]+/[^/]+`,
+  'i'
+);
 
 export function normalizeVersion(v: string): string {
   return String(v || '').trim().replace(/^[vV]+/, '');
@@ -168,12 +171,75 @@ export function selectAssetForInstallKind(
 }
 
 export function isAllowedDownloadUrl(rawUrl: string): boolean {
+  if (!rawUrl || rawUrl.includes('\\')) return false;
   try {
     const parsed = new URL(rawUrl);
-    return parsed.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase());
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.hostname.toLowerCase() !== 'github.com') return false;
+    const rawPath = parsed.pathname;
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(rawPath);
+    } catch {
+      return false;
+    }
+    if (decodedPath.includes('\\')) return false;
+    if (rawPath.split('/').some((seg) => seg === '..')) return false;
+    if (decodedPath.split('/').some((seg) => seg === '..')) return false;
+    return ALLOWED_RELEASE_PATH_RE.test(rawPath) && ALLOWED_RELEASE_PATH_RE.test(decodedPath);
   } catch {
     return false;
   }
+}
+
+export function isAllowedReleaseAssetUrl(rawUrl: string): boolean {
+  if (!isAllowedDownloadUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return ALLOWED_RELEASE_ASSET_PATH_RE.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function selectConsensusSha256(
+  hashes: Array<string | null | undefined>,
+  minQuorum = 2
+): string | null {
+  const counts = new Map<string, number>();
+  for (const h of hashes) {
+    if (typeof h !== 'string') continue;
+    const norm = h.trim().toLowerCase();
+    if (!SHA256_RE.test(norm)) continue;
+    counts.set(norm, (counts.get(norm) || 0) + 1);
+  }
+  for (const [hash, count] of counts.entries()) {
+    if (count >= minQuorum) return hash;
+  }
+  return null;
+}
+
+export function selectConsensusManifest(
+  manifests: UpdateReleaseInfo[],
+  minQuorum = 2
+): UpdateReleaseInfo | null {
+  const groups = new Map<string, { count: number; sample: UpdateReleaseInfo }>();
+  for (const m of manifests) {
+    const sha = m?.asset?.sha256;
+    if (typeof sha !== 'string' || !SHA256_RE.test(sha.trim())) continue;
+    const key = `${m.version}|${m.asset.name.toLowerCase()}|${sha.trim().toLowerCase()}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      groups.set(key, { count: 1, sample: m });
+    }
+  }
+  for (const entry of groups.values()) {
+    if (entry.count >= minQuorum) return entry.sample;
+  }
+  return null;
 }
 
 export function parseGithubReleasePayload(
@@ -197,7 +263,7 @@ export function parseGithubReleasePayload(
     const downloadUrl =
       typeof rec.browser_download_url === 'string' ? rec.browser_download_url.trim() : '';
     const size = typeof rec.size === 'number' && Number.isFinite(rec.size) ? rec.size : 0;
-    if (!name || !downloadUrl || !isAllowedDownloadUrl(downloadUrl)) continue;
+    if (!name || !downloadUrl || !isAllowedReleaseAssetUrl(downloadUrl)) continue;
     if (/^SHA256SUMS\.txt$/i.test(name)) {
       sha256AssetUrl = downloadUrl;
       continue;
@@ -261,7 +327,7 @@ export function parseLatestJsonPayload(
       typeof rec.sha256 === 'string' && /^[a-fA-F0-9]{64}$/.test(rec.sha256.trim())
         ? rec.sha256.trim().toLowerCase()
         : null;
-    if (!name || !downloadUrl || !isAllowedDownloadUrl(downloadUrl)) continue;
+    if (!name || !downloadUrl || !isAllowedReleaseAssetUrl(downloadUrl)) continue;
     parsedAssets.push({ name, size, downloadUrl, sha256 });
   }
 

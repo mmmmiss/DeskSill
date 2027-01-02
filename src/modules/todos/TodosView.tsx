@@ -190,6 +190,7 @@ const PriorityPillMenu: React.FC<PriorityPillMenuProps> = ({ priority, onChange 
 };
 
 export const TodosView: React.FC = () => {
+  const pendingNavigation = useAppStore((s) => s.pendingNavigation);
   const consumePendingNavigation = useAppStore((s) => s.consumePendingNavigation);
   const pushToast = useAppStore((s) => s.pushToast);
   const todosVersion = useDataStore((s) => s.todosVersion);
@@ -248,6 +249,7 @@ export const TodosView: React.FC = () => {
   }, [load, todosVersion]);
 
   useEffect(() => {
+    if (pendingNavigation?.module !== 'todos') return;
     const nav = consumePendingNavigation();
     if (nav?.module === 'todos') {
       if (nav.todoId) {
@@ -259,7 +261,7 @@ export const TodosView: React.FC = () => {
         setTimeout(() => inputRef.current?.focus(), 60);
       }
     }
-  }, [consumePendingNavigation]);
+  }, [pendingNavigation, consumePendingNavigation]);
 
   const today = todayStr();
 

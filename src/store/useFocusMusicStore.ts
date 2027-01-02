@@ -5,6 +5,7 @@ import {
   DEFAULT_FOCUS_MUSIC_ID,
   findFocusMusicTrack,
   getAllFocusMusicTracks,
+  isCustomFocusMusicId,
   resolveNextTrackId,
 } from '../windows/focusMusic';
 import { useAppStore } from './useAppStore';
@@ -19,6 +20,7 @@ interface FocusMusicState {
   error: string | null;
 
   hydrateFromConfig: (cfg?: FocusScreenSettings | null) => void;
+  rehydrateCustomTrackFromConfig: (cfg?: FocusScreenSettings | null) => void;
   selectTrack: (trackId: string, autoPlay?: boolean) => void;
   togglePlay: () => void;
   pause: () => void;
@@ -36,6 +38,7 @@ let loadedUrl: string | null = null;
 let persistVolTimer: number | null = null;
 let playSeq = 0;
 let pendingSeekSec: number | null = null;
+let userInteracted = false;
 
 function persistFocusPatch(patch: Partial<FocusScreenSettings>): void {
   const appState = useAppStore.getState();
@@ -159,7 +162,22 @@ export const useFocusMusicStore = create<FocusMusicState>((set, get) => ({
     });
   },
 
+  rehydrateCustomTrackFromConfig: (cfg) => {
+    if (userInteracted || get().playing || !cfg?.musicTrackId || !isCustomFocusMusicId(cfg.musicTrackId)) {
+      return;
+    }
+    const customSounds = useAppStore.getState().customSounds;
+    const track = findFocusMusicTrack(cfg.musicTrackId, customSounds);
+    if (track.id === cfg.musicTrackId && get().currentTrackId !== track.id) {
+      set({
+        currentTrackId: track.id,
+        duration: track.durationSec > 0 ? track.durationSec : get().duration,
+      });
+    }
+  },
+
   selectTrack: (trackId, autoPlay = true) => {
+    userInteracted = true;
     const customSounds = useAppStore.getState().customSounds;
     const track = findFocusMusicTrack(trackId, customSounds);
     const isSameTrack = get().currentTrackId === track.id;
@@ -176,6 +194,7 @@ export const useFocusMusicStore = create<FocusMusicState>((set, get) => ({
   },
 
   togglePlay: () => {
+    userInteracted = true;
     const state = get();
     const customSounds = useAppStore.getState().customSounds;
     const track = findFocusMusicTrack(state.currentTrackId, customSounds);
@@ -199,6 +218,7 @@ export const useFocusMusicStore = create<FocusMusicState>((set, get) => ({
   },
 
   nextTrack: (fromEnded = false) => {
+    userInteracted = true;
     const state = get();
     if (fromEnded && state.playMode === 'single') {
       const el = getOrCreateAudio();
@@ -216,6 +236,7 @@ export const useFocusMusicStore = create<FocusMusicState>((set, get) => ({
   },
 
   prevTrack: () => {
+    userInteracted = true;
     const state = get();
     const customSounds = useAppStore.getState().customSounds;
     const tracks = getAllFocusMusicTracks(customSounds);
@@ -257,6 +278,7 @@ export const useFocusMusicStore = create<FocusMusicState>((set, get) => ({
   },
 
   handleLocalTrackRemoved: (trackId) => {
+    userInteracted = true;
     if (get().currentTrackId !== trackId) return;
     const wasPlaying = get().playing;
     if (audioEl && !audioEl.paused) {
@@ -278,6 +300,7 @@ export const useFocusMusicStore = create<FocusMusicState>((set, get) => ({
     loadedUrl = null;
     playSeq = 0;
     pendingSeekSec = null;
+    userInteracted = false;
     if (persistVolTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(persistVolTimer);
       persistVolTimer = null;

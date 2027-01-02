@@ -8,7 +8,7 @@ import type {
   OfficialPluginCatalogResult,
   PluginPermission,
 } from '../../src/types/workbench';
-import { installPluginFromZip } from './pluginManager';
+import { ALLOWED_PERMISSIONS as PLUGIN_ALLOWED_PERMISSIONS, installPluginFromZip } from './pluginManager';
 
 export const OFFICIAL_PLUGINS_REPO_OWNER = 'mmmmiss';
 export const OFFICIAL_PLUGINS_REPO_NAME = 'DeskSill-Plugins';
@@ -21,18 +21,7 @@ const FETCH_TIMEOUT_MS = 12_000;
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-_]{1,48}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
-const ALLOWED_PERMISSIONS = new Set<PluginPermission>([
-  'storage',
-  'toast',
-  'theme',
-  'todos:read',
-  'todos:write',
-  'notes:read',
-  'notes:write',
-  'pomodoro:read',
-  'checkin:read',
-  'navigate',
-]);
+const ALLOWED_PERMISSIONS = new Set<PluginPermission>(PLUGIN_ALLOWED_PERMISSIONS);
 
 export type CatalogFetcher = (
   url: string,

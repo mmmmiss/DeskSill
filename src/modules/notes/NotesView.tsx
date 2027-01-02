@@ -17,6 +17,7 @@ import { Modal } from '../../components/common/Modal';
 import { WbSelect } from '../../components/common/WbSelect';
 import { ALL_KNOWLEDGE_FOLDERS, KnowledgeFolders, KnowledgeMoveDialog, knowledgeFolderSelection, matchesKnowledgeFolder, rebaseKnowledgePath, startKnowledgeDocumentDrag } from '../../components/common/KnowledgeFolders';
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../core/templates';
+import { isImeComposing } from '../../core/ime';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
 import type { BacklinkItem, DiagramMeta, NoteDetail, NoteMeta } from '../../types/workbench';
@@ -790,6 +791,13 @@ export const NotesView: React.FC = () => {
     setConflictState(null);
 
     try {
+      if (saveInFlightRef.current) {
+        try {
+          await saveInFlightRef.current;
+        } catch {
+          // ignore in-flight save error before deletion
+        }
+      }
       await window.workbenchAPI.notes.remove(targetPath);
       pushToast(`已删除「${targetTitle}」`, 'info');
       const next = await loadList();
@@ -1061,7 +1069,7 @@ export const NotesView: React.FC = () => {
                 value={newNoteTitle}
                 onChange={(e) => setNewNoteTitle(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCreateNote();
+                  if (e.key === 'Enter' && !isImeComposing(e)) handleCreateNote();
                 }}
                 placeholder="例如：数据结构 - 二叉树遍历"
                 className="wb-input"
@@ -1144,7 +1152,7 @@ export const NotesView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmDeleteNote}
-                className="wb-btn bg-danger text-white hover:opacity-90 text-xs py-1.5"
+                className="wb-btn-danger text-xs py-1.5"
               >
                 确认删除
               </button>

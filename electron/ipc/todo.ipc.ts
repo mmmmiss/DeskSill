@@ -721,15 +721,15 @@ export function clearCompletedTodos(db: LocalDatabase) {
     const row = db.get<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM todos WHERE status = 'done'`);
     const deletedCount = Number(row?.cnt || 0);
     if (deletedCount > 0) {
+      // Preserve today's completed count in checkins before deleting completed rows
+      preserveTodayCheckinCompletedTodos(db);
       db.run(`DELETE FROM todos WHERE status = 'done'`, [], true);
-      syncTodayCheckinCompletedTodos(db);
     }
     return { deletedCount };
   });
 }
 
-function syncTodayCheckinCompletedTodos(db: LocalDatabase): void {
-  const today = formatDate(new Date());
+function countTodayCompletedTodos(db: LocalDatabase, today: string): number {
   const doneRows = db.all<{ completed_at: string }>(
     `SELECT completed_at FROM todos WHERE status = 'done' AND completed_at IS NOT NULL`
   );
@@ -737,6 +737,23 @@ function syncTodayCheckinCompletedTodos(db: LocalDatabase): void {
   for (const r of doneRows) {
     if (isoToLocalDate(r.completed_at) === today) count++;
   }
+  return count;
+}
+
+function preserveTodayCheckinCompletedTodos(db: LocalDatabase): void {
+  const today = formatDate(new Date());
+  const count = countTodayCompletedTodos(db, today);
+  if (count > 0) {
+    db.run(
+      'UPDATE checkins SET completed_todos = MAX(completed_todos, ?) WHERE date = ?',
+      [count, today]
+    );
+  }
+}
+
+function syncTodayCheckinCompletedTodos(db: LocalDatabase): void {
+  const today = formatDate(new Date());
+  const count = countTodayCompletedTodos(db, today);
   db.run('UPDATE checkins SET completed_todos = ? WHERE date = ?', [count, today]);
 }
 

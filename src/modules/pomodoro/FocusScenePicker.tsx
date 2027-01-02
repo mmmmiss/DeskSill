@@ -135,13 +135,14 @@ export const FocusScenePicker: React.FC<FocusScenePickerProps> = ({ open, onClos
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (deleteTarget || document.querySelector('[role="dialog"]')) return;
         e.stopPropagation();
         onClose();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
+  }, [open, onClose, deleteTarget]);
 
   const handleCustomVideoError = useCallback(
     (name: string) => {

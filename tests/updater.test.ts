@@ -4,11 +4,15 @@ import {
   buildCandidateDownloadUrls,
   compareVersions,
   detectInstallKind,
+  isAllowedDownloadUrl,
+  isAllowedReleaseAssetUrl,
   parseGithubReleasePayload,
   parseLatestJsonPayload,
   parseSha256Sums,
   resolvePortableTargetFilename,
   selectAssetForInstallKind,
+  selectConsensusManifest,
+  selectConsensusSha256,
   shouldRunAutoCheck,
 } from '../electron/services/updaterUtils';
 
@@ -178,6 +182,107 @@ describe('updaterUtils', () => {
 
     expect(buildCandidateDownloadUrls('https://evil.example.com/a.exe', 'auto')).toEqual([]);
     expect(buildCandidateDownloadUrls('http://github.com/a.exe', 'auto')).toEqual([]);
+    expect(
+      isAllowedDownloadUrl('https://github.com/attacker/DeskSill/releases/download/v1.3.0/a.exe')
+    ).toBe(false);
+    expect(
+      isAllowedDownloadUrl('https://github.com/mmmmiss/other/releases/download/v1.3.0/a.exe')
+    ).toBe(false);
+    expect(
+      isAllowedDownloadUrl('https://objects.githubusercontent.com/github-production-release-asset/123')
+    ).toBe(false);
+    expect(
+      isAllowedDownloadUrl(
+        'https://github.com/mmmmiss/DeskSill/releases/download/v1.0.0/../../other/a.exe'
+      )
+    ).toBe(false);
+    expect(
+      isAllowedDownloadUrl(
+        'https://github.com/mmmmiss/DeskSill/releases/download/v1.0.0/%2e%2e/%2e%2e/other/a.exe'
+      )
+    ).toBe(false);
+    expect(
+      isAllowedDownloadUrl(
+        'https://user:pass@github.com/mmmmiss/DeskSill/releases/download/v1.3.0/a.exe'
+      )
+    ).toBe(false);
+    expect(
+      isAllowedDownloadUrl('https://github.com/mmmmiss/DeskSill/releases/latest/download/latest.json')
+    ).toBe(true);
+    expect(
+      isAllowedReleaseAssetUrl('https://github.com/mmmmiss/DeskSill/releases/tag/v1.3.0')
+    ).toBe(false);
+    expect(isAllowedReleaseAssetUrl(validUrl)).toBe(true);
+
+    const evilGh = {
+      tag_name: 'v1.5.0',
+      html_url: 'https://github.com/mmmmiss/DeskSill/releases/tag/v1.5.0',
+      published_at: '2026-12-28T08:00:00Z',
+      body: 'tampered',
+      assets: [
+        {
+          name: 'DeskSill-1.5.0-portable.exe',
+          size: 100,
+          browser_download_url:
+            'https://github.com/attacker/DeskSill/releases/download/v1.5.0/DeskSill-1.5.0-portable.exe',
+        },
+      ],
+    };
+    expect(parseGithubReleasePayload(evilGh, 'win-portable')).toBeNull();
+
+    const evilManifest = {
+      version: '1.5.0',
+      tag: 'v1.5.0',
+      assets: [
+        {
+          name: 'DeskSill-1.5.0-portable.exe',
+          size: 100,
+          sha256: 'a'.repeat(64),
+          downloadUrl:
+            'https://github.com/attacker/DeskSill/releases/download/v1.5.0/DeskSill-1.5.0-portable.exe',
+        },
+      ],
+    };
+    expect(parseLatestJsonPayload(evilManifest, 'win-portable')).toBeNull();
+  });
+
+  it('requires mirror quorum for SHA-256 and manifests', () => {
+    const h1 = 'a'.repeat(64);
+    const h2 = 'b'.repeat(64);
+    const h3 = 'c'.repeat(64);
+    expect(selectConsensusSha256([h1, h2, h1.toUpperCase()], 2)).toBe(h1);
+    expect(selectConsensusSha256([h1, h2, h3], 2)).toBeNull();
+    expect(selectConsensusSha256([h1, h2], 2)).toBeNull();
+    expect(selectConsensusSha256([h1, 'not-a-hash', null], 2)).toBeNull();
+
+    const makeManifest = (version: string, sha256: string | null) => ({
+      version,
+      tag: `v${version}`,
+      publishedAt: '2026-12-28T08:00:00Z',
+      releaseUrl: 'https://github.com/mmmmiss/DeskSill/releases/tag/v1.4.2',
+      releaseNotes: '',
+      installKind: 'win-portable' as const,
+      asset: {
+        name: 'DeskSill-1.4.2-portable.exe',
+        size: 100,
+        downloadUrl:
+          'https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe',
+        sha256,
+      },
+    });
+
+    expect(
+      selectConsensusManifest(
+        [makeManifest('1.4.2', h1), makeManifest('1.4.2', h2), makeManifest('1.4.2', h1)],
+        2
+      )?.asset.sha256
+    ).toBe(h1);
+    expect(
+      selectConsensusManifest([makeManifest('1.4.2', h1), makeManifest('1.4.2', h2)], 2)
+    ).toBeNull();
+    expect(
+      selectConsensusManifest([makeManifest('1.4.2', null), makeManifest('1.4.2', null)], 2)
+    ).toBeNull();
   });
 
   it('resolves portable target filenames preserving custom names', () => {

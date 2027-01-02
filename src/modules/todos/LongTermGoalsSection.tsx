@@ -14,6 +14,7 @@ import { Modal } from '../../components/common/Modal';
 import { WbCategorySelect } from '../../components/common/WbCategorySelect';
 import { WbDatePicker } from '../../components/common/WbDatePicker';
 import { WbSelect, type WbSelectOption } from '../../components/common/WbSelect';
+import { WbSwitch } from '../../components/common/WbSwitch';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
 import type { TodoGoal, TodoGoalStatus } from '../../types/workbench';
@@ -808,15 +809,15 @@ export const LongTermGoalsSection: React.FC<LongTermGoalsSectionProps> = ({
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
+            <div className="inline-flex items-center gap-2 select-none">
+              <WbSwitch
+                size="sm"
                 checked={newAutoDaily}
-                onChange={(e) => setNewAutoDaily(e.target.checked)}
-                className="accent-primary rounded"
+                ariaLabel="每天自动加入每日待办"
+                onChange={setNewAutoDaily}
               />
               <span className="text-txt-secondary">每天自动加入每日待办</span>
-            </label>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"

@@ -14,6 +14,7 @@ import {
   GITHUB_API_LATEST_URL,
   GITHUB_LATEST_JSON_URL,
   GITHUB_RELEASES_PAGE_URL,
+  MIRROR_PREFIXES,
   SHA256_RE,
   UPDATE_CHECK_COOLDOWN_MS,
   UPDATE_CHECK_INTERVAL_MS,
@@ -27,6 +28,8 @@ import {
   parseLatestJsonPayload,
   parseSha256Sums,
   resolvePortableTargetFilename,
+  selectConsensusManifest,
+  selectConsensusSha256,
   shouldRunAutoCheck,
   verifyFileMagicBytes,
 } from './updaterUtils';
@@ -51,6 +54,26 @@ function computeFileSha256(filePath: string): Promise<string> {
     stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
     stream.on('error', reject);
   });
+}
+
+async function renameWithRetry(partPath: string, targetPath: string): Promise<void> {
+  const retryCodes = new Set(['EPERM', 'EBUSY', 'EACCES']);
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      if (fs.existsSync(targetPath)) {
+        fs.unlinkSync(targetPath);
+      }
+      fs.renameSync(partPath, targetPath);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code && retryCodes.has(code) && attempt < 6) {
+        await new Promise((r) => setTimeout(r, 120 * attempt));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 function canWriteDirectory(dir: string): boolean {
@@ -187,6 +210,136 @@ export class UpdaterService {
     }
   }
 
+  private async fetchVerifiedSha256(
+    sha256AssetUrl: string,
+    assetName: string,
+    source: UpdateDownloadSource
+  ): Promise<string | null> {
+    if (!isAllowedDownloadUrl(sha256AssetUrl)) return null;
+
+    const parseHash = (text: string): string | null => {
+      const sums = parseSha256Sums(text);
+      const expected = sums.get(assetName) ?? sums.get(assetName.toLowerCase()) ?? null;
+      return expected && SHA256_RE.test(expected) ? expected.toLowerCase() : null;
+    };
+
+    const fetchDirect = async (): Promise<string | null> => {
+      try {
+        const sumRes = await this.fetchWithTimeout(sha256AssetUrl, 8_000);
+        if (!sumRes.ok) return null;
+        return parseHash(await sumRes.text());
+      } catch {
+        return null;
+      }
+    };
+
+    const fetchMirrorConsensus = async (): Promise<string | null> => {
+      const results = await Promise.allSettled(
+        MIRROR_PREFIXES.map(async (prefix) => {
+          const sumRes = await this.fetchWithTimeout(`${prefix}${sha256AssetUrl}`, 8_000);
+          if (!sumRes.ok) return null;
+          return parseHash(await sumRes.text());
+        })
+      );
+      const hashes = results.map((r) => (r.status === 'fulfilled' ? r.value : null));
+      return selectConsensusSha256(hashes, 2);
+    };
+
+    if (source === 'direct') {
+      return fetchDirect();
+    }
+    if (source === 'mirror') {
+      return (await fetchMirrorConsensus()) ?? (await fetchDirect());
+    }
+    return (await fetchDirect()) ?? (await fetchMirrorConsensus());
+  }
+
+  private async fetchVerifiedLatestJson(source: UpdateDownloadSource): Promise<UpdateReleaseInfo> {
+    const fetchDirect = async (): Promise<{
+      manifest: UpdateReleaseInfo | null;
+      err: unknown;
+    }> => {
+      try {
+        const res = await this.fetchWithTimeout(GITHUB_LATEST_JSON_URL, 10_000, {
+          Accept: 'application/json',
+        });
+        if (!res.ok) return { manifest: null, err: new Error(`HTTP ${res.status}`) };
+        const json = await res.json();
+        const parsed = parseLatestJsonPayload(json, this.installKind);
+        if (!parsed) return { manifest: null, err: new Error('Manifest has no matching asset') };
+        return { manifest: parsed, err: null };
+      } catch (err) {
+        return { manifest: null, err };
+      }
+    };
+
+    const fetchMirrorConsensus = async (): Promise<{
+      manifest: UpdateReleaseInfo | null;
+      hadValidResponses: boolean;
+      err: unknown;
+    }> => {
+      let lastErr: unknown = new Error('Unable to fetch latest release manifest from mirrors');
+      const results = await Promise.allSettled(
+        MIRROR_PREFIXES.map(async (prefix) => {
+          const res = await this.fetchWithTimeout(`${prefix}${GITHUB_LATEST_JSON_URL}`, 10_000, {
+            Accept: 'application/json',
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const json = await res.json();
+          const parsed = parseLatestJsonPayload(json, this.installKind);
+          if (!parsed) {
+            throw new Error('Manifest has no matching asset');
+          }
+          return parsed;
+        })
+      );
+      const validManifests: UpdateReleaseInfo[] = [];
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          validManifests.push(r.value);
+        } else {
+          lastErr = r.reason;
+        }
+      }
+      const consensus = selectConsensusManifest(validManifests, 2);
+      if (consensus) {
+        return { manifest: consensus, hadValidResponses: true, err: null };
+      }
+      return {
+        manifest: null,
+        hadValidResponses: validManifests.length > 0,
+        err:
+          validManifests.length > 0
+            ? new Error('多个镜像源返回的版本校验值不一致，已拒绝更新以保障安全')
+            : lastErr,
+      };
+    };
+
+    if (source === 'direct') {
+      const d = await fetchDirect();
+      if (d.manifest) return d.manifest;
+      throw d.err ?? new Error('Unable to fetch latest release manifest');
+    }
+
+    if (source === 'mirror') {
+      const m = await fetchMirrorConsensus();
+      if (m.manifest) return m.manifest;
+      const d = await fetchDirect();
+      if (d.manifest) return d.manifest;
+      if (m.hadValidResponses) throw m.err;
+      throw d.err ?? m.err ?? new Error('Unable to fetch latest release manifest');
+    }
+
+    // 'auto': direct first, then mirror consensus
+    const d = await fetchDirect();
+    if (d.manifest) return d.manifest;
+    const m = await fetchMirrorConsensus();
+    if (m.manifest) return m.manifest;
+    throw m.hadValidResponses ? m.err : (d.err ?? m.err ?? new Error('Unable to fetch latest release manifest'));
+  }
+
   private async fetchLatestRelease(source: UpdateDownloadSource): Promise<UpdateReleaseInfo> {
     // 1. Try GitHub Releases API first (rich release notes + exact published_at)
     try {
@@ -198,51 +351,29 @@ export class UpdaterService {
         const parsed = parseGithubReleasePayload(json, this.installKind);
         if (parsed) {
           if (parsed.sha256AssetUrl) {
-            const shaCandidates = buildCandidateDownloadUrls(parsed.sha256AssetUrl, source);
-            for (const cand of shaCandidates) {
-              try {
-                const sumRes = await this.fetchWithTimeout(cand.url, 8_000);
-                if (sumRes.ok) {
-                  const text = await sumRes.text();
-                  const sums = parseSha256Sums(text);
-                  const expected =
-                    sums.get(parsed.release.asset.name) ??
-                    sums.get(parsed.release.asset.name.toLowerCase()) ??
-                    null;
-                  if (expected && SHA256_RE.test(expected)) {
-                    parsed.release.asset.sha256 = expected.toLowerCase();
-                    break;
-                  }
-                }
-              } catch {
-                // try next candidate
-              }
+            const verifiedHash = await this.fetchVerifiedSha256(
+              parsed.sha256AssetUrl,
+              parsed.release.asset.name,
+              source
+            );
+            if (verifiedHash) {
+              parsed.release.asset.sha256 = verifiedHash;
             }
           }
-          // If SHA256SUMS.txt mirrors failed to yield a valid hash, try enriching from latest.json
+          // If SHA256SUMS.txt failed to yield a verified hash, try enriching from verified latest.json
           if (!parsed.release.asset.sha256 || !SHA256_RE.test(parsed.release.asset.sha256)) {
-            const manifestCandidates = buildCandidateDownloadUrls(GITHUB_LATEST_JSON_URL, source);
-            for (const cand of manifestCandidates) {
-              try {
-                const res = await this.fetchWithTimeout(cand.url, 8_000, {
-                  Accept: 'application/json',
-                });
-                if (!res.ok) continue;
-                const manifestJson = await res.json();
-                const manifest = parseLatestJsonPayload(manifestJson, this.installKind);
-                if (
-                  manifest &&
-                  manifest.version === parsed.release.version &&
-                  manifest.asset.name.toLowerCase() === parsed.release.asset.name.toLowerCase() &&
-                  manifest.asset.sha256 &&
-                  SHA256_RE.test(manifest.asset.sha256)
-                ) {
-                  parsed.release.asset.sha256 = manifest.asset.sha256.toLowerCase();
-                  break;
-                }
-              } catch {
-                // try next candidate
+            try {
+              const manifest = await this.fetchVerifiedLatestJson(source);
+              if (
+                manifest.version === parsed.release.version &&
+                manifest.asset.name.toLowerCase() === parsed.release.asset.name.toLowerCase() &&
+                manifest.asset.sha256 &&
+                SHA256_RE.test(manifest.asset.sha256)
+              ) {
+                parsed.release.asset.sha256 = manifest.asset.sha256.toLowerCase();
               }
+            } catch {
+              // leave sha256 unset so downstream verification fails closed
             }
           }
           return parsed.release;
@@ -252,29 +383,8 @@ export class UpdaterService {
       // fall through to latest.json manifest
     }
 
-    // 2. Fallback to latest.json (immune to GitHub API rate limits & supports domestic mirrors)
-    const candidates = buildCandidateDownloadUrls(GITHUB_LATEST_JSON_URL, source);
-    let lastErr: unknown = new Error('Unable to fetch latest release manifest');
-    for (const cand of candidates) {
-      try {
-        const res = await this.fetchWithTimeout(cand.url, 10_000, {
-          Accept: 'application/json',
-        });
-        if (!res.ok) {
-          lastErr = new Error(`HTTP ${res.status}`);
-          continue;
-        }
-        const json = await res.json();
-        const parsed = parseLatestJsonPayload(json, this.installKind);
-        if (parsed) {
-          return parsed;
-        }
-        lastErr = new Error('Manifest has no matching asset');
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    throw lastErr;
+    // 2. Fallback to verified latest.json (direct GitHub or >=2-of-3 mirror quorum)
+    return this.fetchVerifiedLatestJson(source);
   }
 
   private getUpdaterTempDir(): string {
@@ -305,7 +415,8 @@ export class UpdaterService {
     try {
       const release = await this.fetchLatestRelease(cfg.downloadSource);
       const checkedAt = new Date().toISOString();
-      updateConfig({ updates: { ...cfg, lastCheckedAt: checkedAt } });
+      const latestUpdatesCfg = loadConfig().updates;
+      updateConfig({ updates: { ...latestUpdatesCfg, lastCheckedAt: checkedAt } });
 
       if (compareVersions(release.version, this.state.currentVersion) <= 0) {
         return this.setState(
@@ -608,10 +719,7 @@ export class UpdaterService {
           removeFileQuietly(partPath);
           break;
         }
-        if (fs.existsSync(targetPath)) {
-          fs.unlinkSync(targetPath);
-        }
-        fs.renameSync(partPath, targetPath);
+        await renameWithRetry(partPath, targetPath);
         downloadSucceeded = true;
         break;
       } catch (err) {

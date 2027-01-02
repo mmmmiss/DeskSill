@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import { isImeComposing } from '../../core/ime';
 
 export interface WbSelectOption {
   value: string;
@@ -213,7 +214,7 @@ export const WbSelect: React.FC<WbSelectProps> = ({
                       value={customDraft}
                       onChange={(e) => setCustomDraft(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !isImeComposing(e)) {
                           e.preventDefault();
                           handleCommitCustom();
                         }
@@ -286,7 +287,7 @@ export const WbSelect: React.FC<WbSelectProps> = ({
                       value={customDraft}
                       onChange={(e) => setCustomDraft(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !isImeComposing(e)) {
                           e.preventDefault();
                           handleCommitCustom();
                         }

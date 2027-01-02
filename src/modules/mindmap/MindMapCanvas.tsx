@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Minus, Plus, Maximize2 } from 'lucide-react';
 import type { MindMapLayout, MindMapNode, MindMapTheme } from '../../types/workbench';
+import { isImeComposing } from '../../core/ime';
 import { computeMindMapLayout, type ComputedMindMapLayout } from './layoutEngine';
 
 interface MindMapCanvasProps {
@@ -45,6 +46,10 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ mx: 0, my: 0, px: 0, py: 0 });
 
@@ -98,15 +103,18 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
       const rect = el.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-      setZoom((prevZoom) => {
-        const nextZoom = Math.max(0.3, Math.min(2.2, prevZoom * factor));
-        const ratio = nextZoom / prevZoom;
-        setPan((p) => ({
-          x: mx - (mx - p.x) * ratio,
-          y: my - (my - p.y) * ratio,
-        }));
-        return nextZoom;
-      });
+      const prevZoom = zoomRef.current;
+      const prevPan = panRef.current;
+      const nextZoom = Math.max(0.3, Math.min(2.2, prevZoom * factor));
+      const ratio = nextZoom / prevZoom;
+      const nextPan = {
+        x: mx - (mx - prevPan.x) * ratio,
+        y: my - (my - prevPan.y) * ratio,
+      };
+      zoomRef.current = nextZoom;
+      panRef.current = nextPan;
+      setZoom(nextZoom);
+      setPan(nextPan);
     };
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => el.removeEventListener('wheel', handleWheel);
@@ -218,6 +226,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
       }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasBg === 'true') {
+          containerRef.current?.focus({ preventScroll: true });
           onSelect(null);
           setIsPanning(true);
           panStartRef.current = { mx: e.clientX, my: e.clientY, px: pan.x, py: pan.y };
@@ -309,6 +318,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
               }}
               onMouseDown={(e) => {
                 e.stopPropagation();
+                containerRef.current?.focus({ preventScroll: true });
                 onSelect(box.id);
               }}
               onDoubleClick={(e) => {
@@ -349,6 +359,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
                   onBlur={commitEdit}
                   onKeyDown={(e) => {
                     e.stopPropagation();
+                    if (isImeComposing(e)) return;
                     if (e.key === 'Enter') commitEdit();
                     if (e.key === 'Escape') setEditingId(null);
                   }}

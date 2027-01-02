@@ -260,3 +260,36 @@ export function resolveEffectiveSoundUrl(
   if (builtin) return { url: builtin.audioUrl, label: builtin.label };
   return { url: null, label: '静音' };
 }
+
+export interface EffectiveAmbientDescriptor {
+  id: string;
+  label: string;
+  emoji: string;
+}
+
+/**
+ * 解析当前环境音设置对应的展示信息（支持 auto/white 自动匹配、builtin 6 款、custom 用户音频）。
+ */
+export function resolveEffectiveAmbientDescriptor(
+  ambientSound: string | undefined,
+  sceneId: string | undefined,
+  customSounds: CustomAudioItem[]
+): EffectiveAmbientDescriptor | null {
+  const resolved = resolveEffectiveSoundUrl(ambientSound, sceneId, customSounds);
+  if (!resolved.url) return null;
+  const soundSetting = ambientSound || 'auto';
+  if (soundSetting === 'auto' || soundSetting === 'white') {
+    if (sceneId?.startsWith('custom:')) return null;
+    const scene = getFocusSceneById(sceneId);
+    const matched = getBuiltinSoundById(scene.defaultSoundId) || BUILTIN_AMBIENT_SOUNDS[0];
+    return { id: matched.id, label: matched.label, emoji: matched.emoji };
+  }
+  if (soundSetting.startsWith('custom:')) {
+    return { id: soundSetting, label: resolved.label, emoji: '🎵' };
+  }
+  const builtin = getBuiltinSoundById(soundSetting);
+  if (builtin) {
+    return { id: builtin.id, label: builtin.label, emoji: builtin.emoji };
+  }
+  return null;
+}

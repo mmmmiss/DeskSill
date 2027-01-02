@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, mergeAttributes, Node as TipTapNode, useEditor, type Editor } from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
@@ -38,6 +39,7 @@ import {
   Table as TableIcon,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { isImeComposing } from '../../core/ime';
 import type { DiagramMeta, NoteMeta } from '../../types/workbench';
 import { htmlToMarkdown, markdownToHtml, parseWikiLinkTarget, type ParsedWikiLink } from './markdownCodec';
 
@@ -339,18 +341,27 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
   editorRef.current = editor;
 
-  // Load new note when noteKey changes
+  // Load new note when noteKey changes and reset ProseMirror history so Ctrl+Z never leaks prior note
   useEffect(() => {
     if (!editor) return;
     if (lastLoadedKeyRef.current === noteKey) return;
     lastLoadedKeyRef.current = noteKey;
     ignoreUpdateRef.current = true;
-    setSourceText(markdown);
-    editor.commands.setContent(markdownToHtml(markdown), false);
-    setSuggestMode('none');
-    setTimeout(() => {
+    try {
+      setSourceText(markdown);
+      editor.commands.setContent(markdownToHtml(markdown), false);
+      if (editor.view && !editor.isDestroyed) {
+        const freshState = EditorState.create({
+          doc: editor.state.doc,
+          plugins: editor.state.plugins,
+          schema: editor.state.schema,
+        });
+        editor.view.updateState(freshState);
+      }
+      setSuggestMode('none');
+    } finally {
       ignoreUpdateRef.current = false;
-    }, 20);
+    }
   }, [editor, noteKey, markdown]);
 
   // Scroll to heading on outline click (supports duplicate headings & source mode)
@@ -594,11 +605,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     } else {
       if (editor) {
         ignoreUpdateRef.current = true;
-        editor.commands.setContent(markdownToHtml(sourceText), false);
-        onChangeMarkdown(sourceText);
-        setTimeout(() => {
+        try {
+          editor.commands.setContent(markdownToHtml(sourceText), false);
+          onChangeMarkdown(sourceText);
+        } finally {
           ignoreUpdateRef.current = false;
-        }, 20);
+        }
       }
       setSourceMode(false);
     }
@@ -720,7 +732,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             e.preventDefault();
             e.stopPropagation();
             setSuggestIdx((i) => Math.max(0, i - 1));
-          } else if (e.key === 'Enter') {
+          } else if (e.key === 'Enter' && !isImeComposing(e)) {
             e.preventDefault();
             e.stopPropagation();
             suggestions[activeSuggestIdx]?.run();
@@ -733,6 +745,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       >
         {sourceMode ? (
           <textarea
+            key={noteKey}
             ref={sourceTextareaRef}
             value={sourceText}
             onChange={(e) => {

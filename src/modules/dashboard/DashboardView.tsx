@@ -269,6 +269,8 @@ export const DashboardView: React.FC = () => {
   const allCards = draftCards ?? persistedCards;
   const allCardsRef = useRef<DashboardCardConfig[]>(allCards);
   allCardsRef.current = allCards;
+  const persistedCardsRef = useRef<DashboardCardConfig[]>(persistedCards);
+  persistedCardsRef.current = persistedCards;
 
   const availableCards = useMemo(
     () => allCards.filter((c) => isCardAvailable(c.id)),
@@ -451,6 +453,9 @@ export const DashboardView: React.FC = () => {
     [activePluginMap]
   );
 
+  const getCardMetaRef = useRef(getCardMeta);
+  getCardMetaRef.current = getCardMeta;
+
   const commitCards = useCallback(
     (next: DashboardCardConfig[]) => {
       captureFlipRects();
@@ -605,7 +610,7 @@ export const DashboardView: React.FC = () => {
 
         session.active = true;
         const cardCfg = allCardsRef.current.find((c) => c.id === session.id);
-        const meta = getCardMeta(session.id);
+        const meta = getCardMetaRef.current(session.id);
         const offsetX = session.startX - session.rect.left;
         const offsetY = session.startY - session.rect.top;
 
@@ -654,7 +659,7 @@ export const DashboardView: React.FC = () => {
         setActiveDrag(null);
         setDraftCards(null);
         if (finalCards) {
-          const prevOrder = persistedCards.map((c) => c.id).join('|');
+          const prevOrder = persistedCardsRef.current.map((c) => c.id).join('|');
           const nextOrder = finalCards.map((c) => c.id).join('|');
           if (prevOrder !== nextOrder) {
             updateDashboard({ cards: finalCards });
@@ -672,12 +677,17 @@ export const DashboardView: React.FC = () => {
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
       window.removeEventListener('blur', finishDrag);
+      const wasActive = dragSessionRef.current?.active;
       dragSessionRef.current = null;
+      if (wasActive) {
+        setActiveDrag(null);
+        setDraftCards(null);
+      }
       stopAutoScroll();
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
     };
-  }, [getCardMeta, hitTestAndSwap, persistedCards, startAutoScrollLoop, stopAutoScroll, updateDashboard]);
+  }, [hitTestAndSwap, startAutoScrollLoop, stopAutoScroll, updateDashboard]);
 
   const handleCardPointerDown = (e: React.PointerEvent<HTMLElement>, id: DashboardCardId) => {
     if (!editing || e.button !== 0) return;

@@ -6,6 +6,7 @@ import {
   findFocusMusicTrack,
   formatTrackDuration,
   getAllFocusMusicTracks,
+  isCustomFocusMusicId,
   resolveNextTrackId,
   shortTrackTitle,
 } from '../src/windows/focusMusic';
@@ -62,6 +63,10 @@ describe('focusMusic catalog & helpers', () => {
     expect(findFocusMusicTrack('custom:rainy-piano.mp3', custom).title).toBe('rainy-piano');
     expect(findFocusMusicTrack('custom:missing.mp3', custom).id).toBe('serene-view');
     expect(findFocusMusicTrack(undefined, custom).id).toBe('serene-view');
+    expect(isCustomFocusMusicId('custom:rainy-piano.mp3')).toBe(true);
+    expect(isCustomFocusMusicId('local:rainy-piano.mp3')).toBe(false);
+    expect(isCustomFocusMusicId('serene-view')).toBe(false);
+    expect(isCustomFocusMusicId(undefined)).toBe(false);
   });
 
   it('cycles play modes and resolves list / single / shuffle track navigation', () => {
@@ -240,5 +245,39 @@ describe('useFocusMusicStore', () => {
     el.emitEnded();
     expect(useFocusMusicStore.getState().currentTrackId).toBe('possible-dreams');
     expect(useFocusMusicStore.getState().playing).toBe(true);
+  });
+
+  it('rehydrates a persisted custom local track once customSounds finishes loading unless user interacted', () => {
+    useAppStore.setState({ customSounds: [] });
+    const store = useFocusMusicStore.getState();
+    const cfg = {
+      musicTrackId: 'custom:my-track.mp3',
+      musicVolume: 0.5,
+      musicPlayMode: 'list' as const,
+    } as Parameters<typeof store.hydrateFromConfig>[0];
+
+    // Before customSounds arrives, falls back to default
+    store.hydrateFromConfig(cfg);
+    expect(useFocusMusicStore.getState().currentTrackId).toBe('serene-view');
+
+    // Once customSounds arrives, restores the persisted custom track
+    useAppStore.setState({
+      customSounds: [
+        {
+          id: 'custom:my-track.mp3',
+          name: 'my-track',
+          filename: 'my-track.mp3',
+          url: 'workbench-asset://sounds/my-track.mp3',
+          sizeBytes: 2048,
+        },
+      ],
+    });
+    store.rehydrateCustomTrackFromConfig(cfg);
+    expect(useFocusMusicStore.getState().currentTrackId).toBe('custom:my-track.mp3');
+
+    // Does not override after explicit user selection
+    store.selectTrack('possible-dreams', false);
+    store.rehydrateCustomTrackFromConfig(cfg);
+    expect(useFocusMusicStore.getState().currentTrackId).toBe('possible-dreams');
   });
 });

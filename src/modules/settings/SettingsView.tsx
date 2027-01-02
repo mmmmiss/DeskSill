@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { formatUpdateDate, getInstallKindLabel } from '../../components/common/UpdateModal';
@@ -23,10 +24,12 @@ import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useFocusMusicStore } from '../../store/useFocusMusicStore';
 import { usePomodoroStore } from '../../store/usePomodoroStore';
+import { isCustomFocusMusicId } from '../../windows/focusMusic';
 import type { ThemeMode, UpdateDownloadSource } from '../../types/workbench';
 
 export const SettingsView: React.FC = () => {
   const config = useAppStore((s) => s.config);
+  const plugins = useAppStore((s) => s.plugins);
   const setTheme = useAppStore((s) => s.setTheme);
   const setAccentColor = useAppStore((s) => s.setAccentColor);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
@@ -81,7 +84,7 @@ export const SettingsView: React.FC = () => {
     usePomodoroStore.getState().bindTodo(null, '');
     consumePendingNavigation();
     const musicState = useFocusMusicStore.getState();
-    if (musicState.currentTrackId?.startsWith('local:')) {
+    if (isCustomFocusMusicId(musicState.currentTrackId)) {
       const validIds = new Set(useAppStore.getState().customSounds.map((s) => s.id));
       if (!validIds.has(musicState.currentTrackId)) {
         musicState.handleLocalTrackRemoved(musicState.currentTrackId);
@@ -408,7 +411,7 @@ export const SettingsView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-txt">
-                  DeskSill v{appInfo?.version || updateState?.currentVersion || '1.4.0'}
+                  DeskSill v{appInfo?.version || updateState?.currentVersion || '1.4.2'}
                 </span>
                 {updateState?.status === 'available' && updateState.release && (
                   <span className="wb-badge bg-primary text-white">
@@ -549,6 +552,81 @@ export const SettingsView: React.FC = () => {
           )}
         </section>
 
+        {/* Trusted External Protocols (shown only when non-empty) */}
+        {(() => {
+          const trustedEntries = Object.entries(config.trustedExternalProtocols || {}).filter(
+            ([, protos]) => Array.isArray(protos) && protos.length > 0
+          );
+          if (trustedEntries.length === 0) return null;
+          const handleRevoke = async (pluginId: string, protocol?: string) => {
+            try {
+              const updated = await window.workbenchAPI.plugins.revokeExternalProtocol(
+                pluginId,
+                protocol
+              );
+              useAppStore.setState({ config: updated });
+              pushToast(
+                pluginId === '*'
+                  ? '已撤销全部插件外部协议授权'
+                  : protocol
+                    ? `已撤销 ${protocol}:// 授权`
+                    : '已撤销该插件全部外部协议授权',
+                'info'
+              );
+            } catch (err) {
+              pushToast(`撤销授权失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+            }
+          };
+          return (
+            <section className="wb-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-txt">
+                  <ShieldCheck className="w-4 h-4 text-primary" /> 插件外部协议授权
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRevoke('*')}
+                  className="wb-btn-ghost text-xs py-1 px-2 text-txt-muted hover:text-danger"
+                >
+                  全部撤销
+                </button>
+              </div>
+              <div className="space-y-2">
+                {trustedEntries.map(([pluginId, protos]) => {
+                  const pluginName =
+                    plugins.find((p) => p.manifest.id === pluginId)?.manifest.name || pluginId;
+                  return (
+                    <div
+                      key={pluginId}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-elevated/60"
+                    >
+                      <span className="text-xs font-medium text-txt truncate">{pluginName}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {protos.map((proto) => (
+                          <span
+                            key={proto}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-card border border-border text-[11px] font-mono text-txt-secondary"
+                          >
+                            {proto}://
+                            <button
+                              type="button"
+                              aria-label={`撤销 ${pluginName} 的 ${proto}:// 授权`}
+                              onClick={() => handleRevoke(pluginId, proto)}
+                              className="text-txt-muted hover:text-danger transition"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
+
         {/* Shortcuts */}
         <section className="wb-card p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-txt">
@@ -557,7 +635,7 @@ export const SettingsView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {[
               ['Ctrl + K', '全局秒搜与快捷命令面板'],
-              ['Alt + 1 ~ 7', '快速切换各功能模块'],
+              ['Alt + 1 ~ 9', '快速切换各功能模块'],
               ['笔记中输入 [[', '插入笔记 / 导图 / 流程图双链'],
               ['笔记中输入 /', '呼出快捷内容块菜单'],
               ['导图 Tab / Enter', '新增子节点 / 新增同级节点'],
@@ -576,7 +654,7 @@ export const SettingsView: React.FC = () => {
         </section>
 
         <div className="text-center text-xs text-txt-muted pb-4">
-          DeskSill v{appInfo?.version || '1.4.0'}
+          DeskSill v{appInfo?.version || '1.4.2'}
         </div>
       </div>
 

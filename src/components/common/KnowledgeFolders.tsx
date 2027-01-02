@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { Modal } from './Modal';
 import { WbSelect } from './WbSelect';
+import { isImeComposing } from '../../core/ime';
 
 export const ALL_KNOWLEDGE_FOLDERS = '__ALL__';
 
@@ -257,7 +258,7 @@ export const KnowledgeFolders: React.FC<KnowledgeFoldersProps> = ({
           </>}
           <label className="text-xs text-txt-muted block" htmlFor="knowledge-folder-name">文件夹名称</label>
           <input id="knowledge-folder-name" autoFocus value={name} onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void create(); }} placeholder="输入名称" className="wb-input" />
+            onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) void create(); }} placeholder="输入名称" className="wb-input" />
           {error && <div role="alert" className="text-xs text-danger">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={busy} className="wb-btn-outline" onClick={close}>取消</button>
@@ -270,7 +271,7 @@ export const KnowledgeFolders: React.FC<KnowledgeFoldersProps> = ({
           <div className="text-xs text-txt-muted break-all">当前路径：{renameTarget}</div>
           <label className="text-xs text-txt-muted block" htmlFor="knowledge-rename-name">新名称</label>
           <input id="knowledge-rename-name" autoFocus value={name} onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void rename(); }} className="wb-input" />
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) void rename(); }} className="wb-input" />
           {error && <div role="alert" className="text-xs text-danger">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={busy} className="wb-btn-outline" onClick={close}>取消</button>

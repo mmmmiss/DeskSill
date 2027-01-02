@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ipcMain } from 'electron';
 import { getDb } from '../db/database';
+import { writeFileAtomicSync } from '../utils/atomicWrite';
 import { parseMarkdownFile, serializeFrontmatter } from '../utils/markdownMeta';
 import { normalizeRelPath, resolveSafeSubPath, sanitizeFileName } from '../workspace';
 import { createKnowledgeFolder, deleteKnowledgeFolder, listKnowledgeFolders, renameKnowledgeFolder, resolveKnowledgeFolder } from '../utils/knowledgeFolders';
@@ -163,6 +164,15 @@ export function saveNoteWithConflictCheck(
     const copyFullPath = path.join(dir, fileName);
     const copyRelPath = normalizeRelPath(path.relative(notesRootDir, copyFullPath));
     const baseTitle = (payload.title || stem).trim() || '未命名笔记';
+    let existingFrontmatter: Record<string, unknown> = {};
+    if (fs.existsSync(fullPath)) {
+      try {
+        const diskRaw = fs.readFileSync(fullPath, 'utf-8');
+        existingFrontmatter = parseMarkdownFile(diskRaw, stem).frontmatter;
+      } catch {
+        existingFrontmatter = {};
+      }
+    }
     const rawCopy =
       serializeFrontmatter({
         title: `${baseTitle} 冲突副本`,
@@ -170,10 +180,9 @@ export function saveNoteWithConflictCheck(
         pinned: false,
         createdAt: now,
         updatedAt: now,
+        extra: existingFrontmatter,
       }) + (payload.content ?? '');
-    const tmpCopy = `${copyFullPath}.tmp`;
-    fs.writeFileSync(tmpCopy, rawCopy, 'utf-8');
-    fs.renameSync(tmpCopy, copyFullPath);
+    writeFileAtomicSync(copyFullPath, rawCopy);
     return {
       ...upsertNoteIndexRecord(copyRelPath, copyFullPath, rawCopy),
       conflict: false as const,
@@ -186,6 +195,7 @@ export function saveNoteWithConflictCheck(
     tags: [] as string[],
     pinned: false,
     createdAt: now,
+    frontmatter: {} as Record<string, unknown>,
   };
 
   if (fs.existsSync(fullPath)) {
@@ -205,6 +215,7 @@ export function saveNoteWithConflictCheck(
       tags: old.tags,
       pinned: old.pinned,
       createdAt: old.createdAt || now,
+      frontmatter: old.frontmatter,
     };
   }
 
@@ -215,16 +226,61 @@ export function saveNoteWithConflictCheck(
       pinned: payload.pinned ?? existingParsed.pinned,
       createdAt: existingParsed.createdAt,
       updatedAt: now,
+      extra: existingParsed.frontmatter,
     }) + (payload.content ?? '');
 
-  const tmp = `${fullPath}.tmp`;
-  fs.writeFileSync(tmp, raw, 'utf-8');
-  fs.renameSync(tmp, fullPath);
+  writeFileAtomicSync(fullPath, raw);
   return {
     ...upsertNoteIndexRecord(relPath, fullPath, raw),
     conflict: false as const,
     diskNote: undefined,
   };
+}
+
+export function renameNoteFile(root: string, oldPath: string, newTitleOrPath: string) {
+  const oldRel = normalizeRelPath(oldPath);
+  const oldFull = resolveSafeSubPath(root, oldRel);
+  if (!fs.existsSync(oldFull)) throw new Error(`Note not found: ${oldRel}`);
+  const trimmedTarget = String(newTitleOrPath || '').trim();
+  if (!trimmedTarget) throw new Error('新名称不能为空');
+
+  const raw = fs.readFileSync(oldFull, 'utf-8');
+  const parsed = parseMarkdownFile(raw, path.basename(oldFull, '.md'));
+
+  let targetRel: string;
+  if (newTitleOrPath.includes('/') || newTitleOrPath.endsWith('.md')) {
+    const normalized = normalizeRelPath(newTitleOrPath);
+    targetRel = normalized.endsWith('.md') ? normalized : `${normalized}.md`;
+  } else {
+    const dir = path.dirname(oldRel);
+    const safeName = `${sanitizeFileName(newTitleOrPath)}.md`;
+    targetRel = normalizeRelPath(dir === '.' ? safeName : `${dir}/${safeName}`);
+  }
+
+  const newFull = resolveSafeSubPath(root, targetRel);
+  fs.mkdirSync(path.dirname(newFull), { recursive: true });
+  if (newFull !== oldFull && fs.existsSync(newFull)) {
+    throw new Error('目标路径已存在同名笔记');
+  }
+
+  const newTitle = path.basename(targetRel, '.md');
+  const now = new Date().toISOString();
+  const updatedRaw =
+    serializeFrontmatter({
+      title: newTitle,
+      tags: parsed.tags,
+      pinned: parsed.pinned,
+      createdAt: parsed.createdAt || now,
+      updatedAt: now,
+      extra: parsed.frontmatter,
+    }) + parsed.body;
+
+  writeFileAtomicSync(newFull, updatedRaw);
+  if (newFull !== oldFull) {
+    fs.unlinkSync(oldFull);
+    getDb().run('DELETE FROM notes_index WHERE path = ?', [oldRel], true);
+  }
+  return upsertNoteIndexRecord(targetRel, newFull, updatedRaw);
 }
 
 /** Move without changing the note's title, content, frontmatter or filename. */
@@ -330,7 +386,7 @@ export function registerNotesIpc(getWorkspacePath: () => string): void {
           createdAt: now,
           updatedAt: now,
         }) + (payload.content || '');
-      fs.writeFileSync(fullPath, raw, 'utf-8');
+      writeFileAtomicSync(fullPath, raw);
       return upsertNoteIndex(relPath, fullPath, raw);
     }
   );
@@ -355,49 +411,7 @@ export function registerNotesIpc(getWorkspacePath: () => string): void {
   );
 
   ipcMain.handle('notes:rename', (_e, oldPath: string, newTitleOrPath: string) => {
-    const root = notesRoot();
-    const oldRel = normalizeRelPath(oldPath);
-    const oldFull = resolveSafeSubPath(root, oldRel);
-    if (!fs.existsSync(oldFull)) throw new Error(`Note not found: ${oldRel}`);
-    const trimmedTarget = String(newTitleOrPath || '').trim();
-    if (!trimmedTarget) throw new Error('新名称不能为空');
-
-    const raw = fs.readFileSync(oldFull, 'utf-8');
-    const parsed = parseMarkdownFile(raw, path.basename(oldFull, '.md'));
-
-    let targetRel: string;
-    if (newTitleOrPath.includes('/') || newTitleOrPath.endsWith('.md')) {
-      const normalized = normalizeRelPath(newTitleOrPath);
-      targetRel = normalized.endsWith('.md') ? normalized : `${normalized}.md`;
-    } else {
-      const dir = path.dirname(oldRel);
-      const safeName = `${sanitizeFileName(newTitleOrPath)}.md`;
-      targetRel = normalizeRelPath(dir === '.' ? safeName : `${dir}/${safeName}`);
-    }
-
-    const newFull = resolveSafeSubPath(root, targetRel);
-    fs.mkdirSync(path.dirname(newFull), { recursive: true });
-    if (newFull !== oldFull && fs.existsSync(newFull)) {
-      throw new Error('目标路径已存在同名笔记');
-    }
-
-    const newTitle = path.basename(targetRel, '.md');
-    const now = new Date().toISOString();
-    const updatedRaw =
-      serializeFrontmatter({
-        title: newTitle,
-        tags: parsed.tags,
-        pinned: parsed.pinned,
-        createdAt: parsed.createdAt || now,
-        updatedAt: now,
-      }) + parsed.body;
-
-    fs.writeFileSync(newFull, updatedRaw, 'utf-8');
-    if (newFull !== oldFull) {
-      fs.unlinkSync(oldFull);
-      getDb().run('DELETE FROM notes_index WHERE path = ?', [oldRel], true);
-    }
-    return upsertNoteIndex(targetRel, newFull, updatedRaw);
+    return renameNoteFile(notesRoot(), oldPath, newTitleOrPath);
   });
 
   ipcMain.handle('notes:remove', (_e, relPath: string) => {
@@ -449,7 +463,7 @@ export function registerNotesIpc(getWorkspacePath: () => string): void {
     const uniqueName = `${Date.now()}-${safeStem}${ext}`;
     const fullPath = path.join(dir, uniqueName);
     const cleaned = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '');
-    fs.writeFileSync(fullPath, Buffer.from(cleaned, 'base64'));
+    writeFileAtomicSync(fullPath, Buffer.from(cleaned, 'base64'));
     return {
       relativePath: `assets/${uniqueName}`,
       assetUrl: `workbench-asset://assets/${encodeURIComponent(uniqueName)}`,

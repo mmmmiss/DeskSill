@@ -99,6 +99,9 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
     );
   }, [effectiveTheme, accentColor, isWidget]);
 
+  const sendThemeRef = useRef(sendTheme);
+  sendThemeRef.current = sendTheme;
+
   useEffect(() => {
     if (shouldMount) sendTheme();
   }, [sendTheme, reloadNonce, shouldMount]);
@@ -138,7 +141,7 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
       if (!msg || (!msg.__desksill && !msg.__studydesk)) return;
 
       if (msg.type === 'ready') {
-        sendTheme();
+        sendThemeRef.current();
         markReady();
         return;
       }
@@ -297,7 +300,7 @@ export const PluginSandboxFrame: React.FC<PluginSandboxFrameProps> = ({
       disposed = true;
       window.removeEventListener('message', onMessage);
     };
-  }, [plugin, pluginId, sendTheme, markReady, pushToast, bumpTodos, bumpNotes, setActiveModule]);
+  }, [plugin, pluginId, markReady, pushToast, bumpTodos, bumpNotes, setActiveModule]);
 
   const bgClass = isWidget ? 'bg-card' : 'bg-app';
 

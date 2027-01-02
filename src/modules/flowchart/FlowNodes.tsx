@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import type { FlowNodeData } from '../../types/workbench';
+import { isImeComposing } from '../../core/ime';
 
 const handleStyle = {
   width: 8,
@@ -45,6 +46,7 @@ const EditableLabel: React.FC<EditableLabelProps> = ({ id, label, color }) => {
         onBlur={commit}
         onKeyDown={(e) => {
           e.stopPropagation();
+          if (isImeComposing(e)) return;
           if (e.key === 'Enter') commit();
           if (e.key === 'Escape') {
             setVal(label);

@@ -14,6 +14,12 @@ import {
   validateManifest,
 } from '../electron/plugins/pluginManager';
 import { seedExamplePluginsIfNeeded } from '../electron/plugins/builtinExamples';
+import {
+  buildPluginCsp,
+  hasSensitiveReadPermission,
+  isPluginActiveDocPath,
+  isPluginHtmlEntryPath,
+} from '../electron/plugins/pluginCsp';
 import { buildAgentPluginPrompt, parseAgentPluginInput } from '../src/modules/plugins/agentPromptTemplate';
 
 const tempDirs: string[] = [];
@@ -53,6 +59,7 @@ describe('plugin manifest validation', () => {
     expect(validateManifest({ id: '../evil', name: 'Bad' }).ok).toBe(false);
     expect(validateManifest({ id: 'UpperCase', name: 'Bad' }).ok).toBe(false);
     expect(validateManifest({ id: '__sdk', name: 'Bad' }).ok).toBe(false);
+    expect(validateManifest({ id: 'desksill-sdk', name: 'Bad' }).ok).toBe(false);
     expect(
       validateManifest({ id: 'ok-id', name: 'Bad Entry', entry: '../secret.html' }).ok
     ).toBe(false);
@@ -230,5 +237,47 @@ describe('plugin lifecycle & SQLite KV migration v2', () => {
     expect(upgraded?.manifest.version).toBe('2.1.0');
     expect(upgraded?.manifest.widget).toEqual({ defaultSpan: 6, defaultRows: 1 });
     expect(pluginKvGet('ebbinghaus-flashcards', 'cards')).toEqual([{ id: 'keep-me' }]);
+  });
+});
+
+describe('plugin CSP hardening', () => {
+  it('detects sensitive read permissions and fails closed on invalid manifest permissions', () => {
+    expect(hasSensitiveReadPermission(['notes:read'])).toBe(true);
+    expect(hasSensitiveReadPermission(['todos:read', 'storage'])).toBe(true);
+    expect(hasSensitiveReadPermission(['pomodoro:read'])).toBe(true);
+    expect(hasSensitiveReadPermission(['checkin:read'])).toBe(true);
+    expect(hasSensitiveReadPermission(['storage', 'toast'])).toBe(false);
+    expect(hasSensitiveReadPermission(undefined)).toBe(true);
+    expect(hasSensitiveReadPermission('storage')).toBe(true);
+  });
+
+  it('scopes plugin CSP strictly to own origin and valid desksill-sdk host without wildcard scheme', () => {
+    const sensitive = buildPluginCsp('my-notes-plugin', true);
+    expect(sensitive).toContain("workbench-plugin://my-notes-plugin");
+    expect(sensitive).toContain("workbench-plugin://desksill-sdk");
+    expect(sensitive).not.toContain("__sdk");
+    expect(sensitive).toContain("connect-src 'none'");
+    expect(sensitive).not.toMatch(/workbench-plugin:(?!\/\/)/);
+
+    const normal = buildPluginCsp('clock-widget', false);
+    expect(normal).toContain("workbench-plugin://clock-widget");
+    expect(normal).toContain("workbench-plugin://desksill-sdk");
+    expect(normal).not.toContain("__sdk");
+    expect(normal).toContain('connect-src https:');
+    expect(normal).not.toMatch(/workbench-plugin:(?!\/\/)/);
+
+    const underscored = buildPluginCsp('my_custom_plugin', false);
+    expect(underscored).toContain("default-src 'self' workbench-plugin://desksill-sdk");
+    expect(underscored).not.toContain("workbench-plugin://my_custom_plugin");
+  });
+
+  it('classifies html entries and active document extensions case-insensitively', () => {
+    expect(isPluginHtmlEntryPath('index.html')).toBe(true);
+    expect(isPluginHtmlEntryPath('INDEX.HTM')).toBe(true);
+    expect(isPluginHtmlEntryPath('icon.svg')).toBe(false);
+    expect(isPluginActiveDocPath('page.xhtml')).toBe(true);
+    expect(isPluginActiveDocPath('evil.SVG')).toBe(true);
+    expect(isPluginActiveDocPath('data.xml')).toBe(true);
+    expect(isPluginActiveDocPath('app.js')).toBe(false);
   });
 });

@@ -176,6 +176,33 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
   ipcMain.handle('plugins:kvList', (_e, pluginId: string) => pluginKvList(pluginId));
 
   ipcMain.handle(
+    'plugins:revokeExternalProtocol',
+    (_e, pluginId: string, protocol?: string) => {
+      const id = String(pluginId || '').trim();
+      const cfg = loadConfig();
+      const nextMap: Record<string, string[]> = { ...(cfg.trustedExternalProtocols || {}) };
+      if (id === '*') {
+        return updateConfig({ trustedExternalProtocols: {} });
+      }
+      if (!id || !nextMap[id]) {
+        return cfg;
+      }
+      if (protocol && String(protocol).trim()) {
+        const targetProto = String(protocol).trim().toLowerCase();
+        const filtered = (nextMap[id] || []).filter((p) => p.toLowerCase() !== targetProto);
+        if (filtered.length > 0) {
+          nextMap[id] = filtered;
+        } else {
+          delete nextMap[id];
+        }
+      } else {
+        delete nextMap[id];
+      }
+      return updateConfig({ trustedExternalProtocols: nextMap });
+    }
+  );
+
+  ipcMain.handle(
     'plugins:openExternal',
     async (_e, pluginId: string, rawUrl: string): Promise<{ ok: boolean; error?: string; canceled?: boolean }> => {
       const id = String(pluginId || '').trim();
@@ -192,16 +219,18 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
         return { ok: false, error: `插件「${plugin.manifest.name}」未声明 openExternal 权限` };
       }
 
-      const rate = checkPluginExternalRateLimit(id);
-      if (!rate.ok) return rate;
-
       const validated = validatePluginExternalUrl(rawUrl);
       if (!validated.ok) return validated;
+
+      const rate = checkPluginExternalRateLimit(id);
+      if (!rate.ok) return rate;
 
       if (validated.kind === 'app') {
         const trustedList = cfg.trustedExternalProtocols?.[id] || [];
         if (!trustedList.includes(validated.protocol)) {
           const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+          const displayUrl =
+            validated.url.length > 240 ? `${validated.url.slice(0, 237)}...` : validated.url;
           const promptOpts = {
             type: 'question' as const,
             buttons: ['允许打开', '取消'],
@@ -209,7 +238,7 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
             cancelId: 1,
             title: '允许插件打开本地应用',
             message: `插件「${plugin.manifest.name}」请求调用外部应用（${validated.protocol}://）`,
-            detail: `目标链接：${validated.url}`,
+            detail: `目标链接：${displayUrl}`,
             checkboxLabel: `记住此插件的 ${validated.protocol}:// 协议授权`,
             checkboxChecked: true,
           };
@@ -221,11 +250,13 @@ export function registerPluginsIpc(ctx: SystemIpcContext): void {
             return { ok: false, canceled: true, error: '用户已取消打开外部应用' };
           }
           if (res.checkboxChecked) {
-            const existing = cfg.trustedExternalProtocols || {};
+            const freshCfg = loadConfig();
+            const existing = freshCfg.trustedExternalProtocols || {};
+            const freshList = existing[id] || [];
             updateConfig({
               trustedExternalProtocols: {
                 ...existing,
-                [id]: Array.from(new Set([...trustedList, validated.protocol])),
+                [id]: Array.from(new Set([...freshList, validated.protocol])),
               },
             });
           }

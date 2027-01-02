@@ -2,24 +2,40 @@ import dagre from '@dagrejs/dagre';
 import { toPng, toSvg } from 'html-to-image';
 import { getNodesBounds, getViewportForBounds, type Edge, type Node } from '@xyflow/react';
 
-function inlineCssVarsOnSvgClone(root: HTMLElement): void {
-  const computed = getComputedStyle(document.documentElement);
+export function inlineCssVarsTemporarily(
+  root: ParentNode,
+  getVarValue: (name: string) => string = (name) =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+): () => void {
   const resolveVar = (val: string | null): string | null => {
     if (!val || !val.includes('var(')) return val;
     return val.replace(/var\((--[^,)]+)(?:,\s*([^)]+))?\)/g, (_m, name, fallback) => {
-      const resolved = computed.getPropertyValue(String(name).trim()).trim();
+      const resolved = getVarValue(String(name).trim());
       return resolved || (fallback ? String(fallback).trim() : '#64748b');
     });
   };
+  const saved: Array<{ el: Element; attr: string; prev: string }> = [];
   root.querySelectorAll('svg *').forEach((el) => {
     for (const attr of ['fill', 'stroke', 'color']) {
       const v = el.getAttribute(attr);
       if (v && v.includes('var(')) {
         const next = resolveVar(v);
-        if (next) el.setAttribute(attr, next);
+        if (next && next !== v) {
+          saved.push({ el, attr, prev: v });
+          el.setAttribute(attr, next);
+        }
       }
     }
   });
+  let restored = false;
+  return () => {
+    if (restored) return;
+    restored = true;
+    for (let i = saved.length - 1; i >= 0; i--) {
+      const item = saved[i];
+      item.el.setAttribute(item.attr, item.prev);
+    }
+  };
 }
 
 function getExportTarget(el: HTMLElement, nodes: Node[]): {
@@ -109,20 +125,23 @@ export async function exportFlowElementPng(
   nodes: Node[] = []
 ): Promise<void> {
   const { target, width, height, style } = getExportTarget(el, nodes);
-  const clonedRoot = target === el ? null : target;
-  void clonedRoot;
-  inlineCssVarsOnSvgClone(el);
-  const dataUrl = await toPng(target, {
-    backgroundColor: bgColor,
-    width,
-    height,
-    style,
-    pixelRatio: Math.min(2, 12000 / Math.max(1, width, height)),
-    filter: (node) => {
-      if (!(node instanceof HTMLElement)) return true;
-      return !node.classList.contains('react-flow__controls') && !node.classList.contains('react-flow__minimap');
-    },
-  });
+  const restore = inlineCssVarsTemporarily(el);
+  let dataUrl: string;
+  try {
+    dataUrl = await toPng(target, {
+      backgroundColor: bgColor,
+      width,
+      height,
+      style,
+      pixelRatio: Math.min(2, 12000 / Math.max(1, width, height)),
+      filter: (node) => {
+        if (!(node instanceof HTMLElement)) return true;
+        return !node.classList.contains('react-flow__controls') && !node.classList.contains('react-flow__minimap');
+      },
+    });
+  } finally {
+    restore();
+  }
   const a = document.createElement('a');
   a.href = dataUrl;
   a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
@@ -136,17 +155,22 @@ export async function exportFlowElementSvg(
   nodes: Node[] = []
 ): Promise<void> {
   const { target, width, height, style } = getExportTarget(el, nodes);
-  inlineCssVarsOnSvgClone(el);
-  const dataUrl = await toSvg(target, {
-    backgroundColor: bgColor,
-    width,
-    height,
-    style,
-    filter: (node) => {
-      if (!(node instanceof HTMLElement)) return true;
-      return !node.classList.contains('react-flow__controls') && !node.classList.contains('react-flow__minimap');
-    },
-  });
+  const restore = inlineCssVarsTemporarily(el);
+  let dataUrl: string;
+  try {
+    dataUrl = await toSvg(target, {
+      backgroundColor: bgColor,
+      width,
+      height,
+      style,
+      filter: (node) => {
+        if (!(node instanceof HTMLElement)) return true;
+        return !node.classList.contains('react-flow__controls') && !node.classList.contains('react-flow__minimap');
+      },
+    });
+  } finally {
+    restore();
+  }
   const a = document.createElement('a');
   a.href = dataUrl;
   a.download = filename.endsWith('.svg') ? filename : `${filename}.svg`;

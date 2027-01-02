@@ -222,13 +222,14 @@ export function countWords(content: string): number {
 }
 
 export function parseMarkdownFile(raw: string, fallbackTitle: string): ParsedMarkdownFile {
+  const normalizedRaw = raw.replace(/^\uFEFF/, '');
   let frontmatter: Record<string, unknown> = {};
-  let body = raw;
+  let body = normalizedRaw;
 
-  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const fmMatch = normalizedRaw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (fmMatch) {
     frontmatter = parseSimpleYaml(fmMatch[1]);
-    body = raw.slice(fmMatch[0].length);
+    body = normalizedRaw.slice(fmMatch[0].length);
   }
 
   let title = typeof frontmatter.title === 'string' && frontmatter.title.trim()

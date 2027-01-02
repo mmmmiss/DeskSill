@@ -82,30 +82,37 @@ export function buildPluginThemeInitMarkup(
   return `<style id="__desksill-init-theme">:root{${decls}color-scheme:${scheme};}[hidden]{display:none!important;}html,body{min-height:100%;background-color:var(--bg-app,${bg});color:var(--text-primary,${vars['--text-primary']});}${widgetCss}</style>${modeScript}`;
 }
 
+export const PLUGIN_SDK_URL = 'workbench-plugin://desksill-sdk/sdk.js';
+const LEGACY_PLUGIN_SDK_URL = 'workbench-plugin://__sdk/sdk.js';
+
 export function injectPluginHtmlHead(
   html: string,
   isDark: boolean,
   accent: AccentPreset,
   isWidget = false
 ): string {
+  // Rewrite legacy underscore host (invalid in Chromium CSP host-source) to valid hostname
+  const normalizedHtml = html.includes(LEGACY_PLUGIN_SDK_URL)
+    ? html.replaceAll(LEGACY_PLUGIN_SDK_URL, PLUGIN_SDK_URL)
+    : html;
   const parts: string[] = [];
-  if (!html.includes('__desksill-init-theme')) {
+  if (!normalizedHtml.includes('__desksill-init-theme')) {
     parts.push(buildPluginThemeInitMarkup(isDark, accent, isWidget));
   }
-  if (!html.includes('workbench-plugin://__sdk/sdk.js')) {
-    parts.push('<script src="workbench-plugin://__sdk/sdk.js"></script>');
+  if (!normalizedHtml.includes(PLUGIN_SDK_URL)) {
+    parts.push(`<script src="${PLUGIN_SDK_URL}"></script>`);
   }
-  if (parts.length === 0) return html;
+  if (parts.length === 0) return normalizedHtml;
   const injectBlock = parts.join('\n');
-  if (/<head(?:\s[^>]*)?>/i.test(html)) {
-    return html.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}\n${injectBlock}`);
+  if (/<head(?:\s[^>]*)?>/i.test(normalizedHtml)) {
+    return normalizedHtml.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}\n${injectBlock}`);
   }
-  return `${injectBlock}\n${html}`;
+  return `${injectBlock}\n${normalizedHtml}`;
 }
 
 /**
  * 注入到沙箱插件 iframe 中的轻量级 SDK 运行时（纯 JS，零外部依赖）。
- * 通过 workbench-plugin://__sdk/sdk.js 加载，与宿主 PluginHostView 使用 postMessage 通信。
+ * 通过 workbench-plugin://desksill-sdk/sdk.js 加载，与宿主 PluginHostView 使用 postMessage 通信。
  */
 export function getPluginSdkScript(): string {
   return `(function () {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import { sanitizeFileName } from '../electron/workspace';
 import { escapeLikePattern } from '../electron/ipc/search.ipc';
-import { autoLayoutFlow } from '../src/modules/flowchart/flowLayout';
+import { autoLayoutFlow, inlineCssVarsTemporarily } from '../src/modules/flowchart/flowLayout';
 
 describe('filename sanitization hardening (Windows safety)', () => {
   it('prefixes Windows reserved device names', () => {
@@ -58,5 +58,34 @@ describe('flowchart autoLayoutFlow edge cases', () => {
       expect(Number.isFinite(n.position.x)).toBe(true);
       expect(Number.isFinite(n.position.y)).toBe(true);
     }
+  });
+
+  it('temporarily inlines SVG CSS variables and restores originals without mutating permanently', () => {
+    const attrs = new Map<string, string>([
+      ['fill', 'var(--bg-card)'],
+      ['stroke', 'var(--border-strong, #cbd5e1)'],
+    ]);
+    const fakeEl = {
+      getAttribute: (k: string) => attrs.get(k) ?? null,
+      setAttribute: (k: string, v: string) => {
+        attrs.set(k, v);
+      },
+    };
+    const fakeRoot = {
+      querySelectorAll: () => [fakeEl],
+    } as unknown as ParentNode;
+
+    const vars: Record<string, string> = { '--bg-card': '#1e293b' };
+    const restore = inlineCssVarsTemporarily(fakeRoot, (name) => vars[name] || '');
+    expect(attrs.get('fill')).toBe('#1e293b');
+    expect(attrs.get('stroke')).toBe('#cbd5e1');
+
+    restore();
+    expect(attrs.get('fill')).toBe('var(--bg-card)');
+    expect(attrs.get('stroke')).toBe('var(--border-strong, #cbd5e1)');
+
+    // Idempotent second restore
+    restore();
+    expect(attrs.get('fill')).toBe('var(--bg-card)');
   });
 });

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDatabase } from '../electron/db/database';
-import { computeCheckinSummary, performCheckIn, pruneFutureCheckins } from '../electron/ipc/checkin.ipc';
+import {
+  computeCheckinSummary,
+  listCheckinRecords,
+  performCheckIn,
+  pruneFutureCheckins,
+} from '../electron/ipc/checkin.ipc';
 import { computeTodoStats, getTodoById } from '../electron/ipc/todo.ipc';
 
 describe('LocalDatabase & core metrics', () => {
@@ -44,11 +49,72 @@ describe('LocalDatabase & core metrics', () => {
     expect(sumBefore.longestStreak).toBe(1);
     expect(sumBefore.currentStreak).toBe(1);
 
-    // Pruning deletes invalid future rows cleanly
+    // Pruning deletes invalid future rows cleanly when invoked explicitly
     const pruned = pruneFutureCheckins(db, '2026-12-24');
     expect(pruned).toBe(2);
     expect(db.all('SELECT * FROM checkins')).toHaveLength(1);
     db.close();
+  });
+
+  it('does not delete valid check-ins on read paths during timezone travel', async () => {
+    const db = await LocalDatabase.openMemory();
+    performCheckIn(db, { date: '2026-12-25', mood: 'great', note: 'Morning check-in in UTC+8' }, '2026-12-25');
+
+    // User flies west so local date temporarily appears as 2026-12-24
+    const summaryBehind = computeCheckinSummary(db, '2026-12-24');
+    expect(summaryBehind.totalDays).toBe(0);
+    expect(listCheckinRecords(db, undefined, '2026-12-24')).toHaveLength(0);
+
+    // Record MUST remain intact in the database
+    expect(db.all('SELECT * FROM checkins')).toHaveLength(1);
+
+    // Once local date reaches 2026-12-25 again, record is visible with original note/mood
+    const summaryRestored = computeCheckinSummary(db, '2026-12-25');
+    expect(summaryRestored.checkedInToday).toBe(true);
+    expect(summaryRestored.todayRecord?.mood).toBe('great');
+    expect(summaryRestored.todayRecord?.note).toBe('Morning check-in in UTC+8');
+    db.close();
+  });
+
+  it('allows mindmap and flowchart to share the same id via composite PK (kind, id)', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { closeDatabase, initDatabase } = await import('../electron/db/database');
+    const { ensureWorkspaceDirs, reindexWorkspace } = await import('../electron/workspace');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desksill-diagpk-'));
+    try {
+      ensureWorkspaceDirs(tmpDir);
+      const db = await initDatabase(tmpDir);
+      const versions = db.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+      expect(versions.map((v) => v.version)).toContain(6);
+
+      fs.writeFileSync(
+        path.join(tmpDir, 'mindmaps', 'roadmap.mindmap.json'),
+        JSON.stringify({ id: 'roadmap', kind: 'mindmap', title: '路线导图', root: { id: 'r', text: 'Root', children: [] } }),
+        'utf-8'
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, 'flowcharts', 'roadmap.flowchart.json'),
+        JSON.stringify({ id: 'roadmap', kind: 'flowchart', title: '路线流程图', nodes: [], edges: [] }),
+        'utf-8'
+      );
+
+      const indexed = reindexWorkspace(tmpDir);
+      expect(indexed.diagrams).toBe(2);
+      const rows = db.all<{ id: string; kind: string; title: string }>(
+        'SELECT id, kind, title FROM diagrams_index WHERE id = ? ORDER BY kind',
+        ['roadmap']
+      );
+      expect(rows).toEqual([
+        { id: 'roadmap', kind: 'flowchart', title: '路线流程图' },
+        { id: 'roadmap', kind: 'mindmap', title: '路线导图' },
+      ]);
+      closeDatabase();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('calculates subtask progress and todo completion stats accurately', async () => {
@@ -134,10 +200,11 @@ describe('LocalDatabase & core metrics', () => {
       fs.writeFileSync(dbPath, Buffer.from(legacy.export()));
       legacy.close();
 
-      // Open with v1.4.0 LocalDatabase (runs migration v5)
+      // Open with latest LocalDatabase (runs migrations v5 & v6)
       const upgraded = await LocalDatabase.open(dbPath);
       const versions = upgraded.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
       expect(versions.map((v) => v.version)).toContain(5);
+      expect(versions.map((v) => v.version)).toContain(6);
       expect(upgraded.get<{ note: string }>('SELECT note FROM checkins WHERE date = ?', ['2026-12-01'])?.note).toBe('旧版打卡');
       expect(upgraded.get<{ current_value: number }>('SELECT current_value FROM todo_goals WHERE title = ?', ['旧版刷题目标'])?.current_value).toBe(42);
       expect(upgraded.get<{ title: string }>('SELECT title FROM todos WHERE goal_id = 1')?.title).toBe('旧版未完成待办');

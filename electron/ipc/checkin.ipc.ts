@@ -33,6 +33,8 @@ export interface CheckinRow {
   created_at: string;
 }
 
+/** Explicitly deletes check-in rows after `today`. Must NOT be called automatically on read paths
+ * because timezone travel or clock drift can make legitimate records appear temporarily in the future. */
 export function pruneFutureCheckins(db: LocalDatabase, today = formatDate(new Date())): number {
   const row = db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM checkins WHERE date > ?', [today]);
   const count = Number(row?.cnt || 0);
@@ -161,9 +163,10 @@ export function performCheckIn(
 
   const existing = db.get<CheckinRow>('SELECT * FROM checkins WHERE date = ?', [date]);
   if (existing) {
+    const preservedCompletedTodos = Math.max(existing.completed_todos || 0, completedTodos);
     db.run(
       `UPDATE checkins SET mood = ?, note = ?, focus_minutes = ?, completed_todos = ? WHERE date = ?`,
-      [mood, note, focusMinutes, completedTodos, date],
+      [mood, note, focusMinutes, preservedCompletedTodos, date],
       true
     );
   } else {
@@ -177,25 +180,31 @@ export function performCheckIn(
   return db.get<CheckinRow>('SELECT * FROM checkins WHERE date = ?', [date])!;
 }
 
+export function listCheckinRecords(
+  db: LocalDatabase,
+  month?: string,
+  today = formatDate(new Date())
+): CheckinRow[] {
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    return db.all<CheckinRow>(
+      'SELECT * FROM checkins WHERE date LIKE ? AND date <= ? ORDER BY date DESC',
+      [`${month}-%`, today]
+    );
+  }
+  return db.all<CheckinRow>('SELECT * FROM checkins WHERE date <= ? ORDER BY date DESC LIMIT 120', [today]);
+}
+
 export function registerCheckinIpc(): void {
   ipcMain.handle('checkin:getSummary', () => {
     const db = getDb();
     const today = formatDate(new Date());
-    pruneFutureCheckins(db, today);
     return computeCheckinSummary(db, today);
   });
 
   ipcMain.handle('checkin:getRecords', (_e, month?: string) => {
     const db = getDb();
     const today = formatDate(new Date());
-    pruneFutureCheckins(db, today);
-    if (month && /^\d{4}-\d{2}$/.test(month)) {
-      return db.all<CheckinRow>(
-        'SELECT * FROM checkins WHERE date LIKE ? AND date <= ? ORDER BY date DESC',
-        [`${month}-%`, today]
-      );
-    }
-    return db.all<CheckinRow>('SELECT * FROM checkins WHERE date <= ? ORDER BY date DESC LIMIT 120', [today]);
+    return listCheckinRecords(db, month, today);
   });
 
   ipcMain.handle('checkin:checkIn', (_e, payload: { date?: string; mood: string; note: string }) => {

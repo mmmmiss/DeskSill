@@ -13,6 +13,7 @@ import { Modal } from '../../components/common/Modal';
 import { WbCategorySelect } from '../../components/common/WbCategorySelect';
 import { WbDatePicker } from '../../components/common/WbDatePicker';
 import { WbSelect, type WbSelectOption } from '../../components/common/WbSelect';
+import { WbSwitch } from '../../components/common/WbSwitch';
 import { useAppStore } from '../../store/useAppStore';
 import { useDataStore } from '../../store/useDataStore';
 import type { TodoGoal, TodoGoalLog, TodoGoalStatus } from '../../types/workbench';
@@ -427,19 +428,18 @@ export const PlanDetailDrawer: React.FC<PlanDetailDrawerProps> = ({
                 />
                 <span className="text-txt-muted">{progressMode === 'percent' ? '%' : unit}</span>
               </div>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
+              <div className="inline-flex items-center gap-2 select-none">
+                <WbSwitch
+                  size="sm"
                   checked={autoDaily}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
+                  ariaLabel="每日自动加入"
+                  onChange={(checked) => {
                     setAutoDaily(checked);
                     savePatch({ auto_daily: checked ? 1 : 0 });
                   }}
-                  className="accent-primary rounded"
                 />
                 <span className="text-txt-secondary">每日自动加入</span>
-              </label>
+              </div>
             </div>
           </div>
 

@@ -429,7 +429,11 @@ export const usePomodoroStore = create<PomodoroEngineState>((set, get) => {
       }
 
       const s = get();
-      if (s.elapsedSeconds < 60 && s.mode !== 'stopwatch') {
+      if (s.mode === 'short_break' || s.mode === 'long_break') {
+        get().skip();
+        return;
+      }
+      if (s.elapsedSeconds < 60) {
         useAppStore.getState().pushToast('专注不足 1 分钟，未计入统计', 'info');
         get().reset();
         return;

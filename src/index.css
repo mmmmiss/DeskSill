@@ -151,6 +151,9 @@ body,
   .wb-drawer-enter {
     animation: wbDrawerIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+  .animate-in {
+    animation: wbModalIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
   .wb-drag-float {
     box-shadow:
       0 26px 60px -12px rgba(15, 23, 42, 0.28),
@@ -162,6 +165,9 @@ body,
   }
   .wb-btn-primary {
     @apply wb-btn bg-primary text-white hover:bg-primary-hover shadow-sm;
+  }
+  .wb-btn-danger {
+    @apply wb-btn bg-danger text-white hover:opacity-90 shadow-sm;
   }
   .wb-btn-ghost {
     @apply wb-btn text-txt-secondary hover:bg-hover hover:text-txt;
@@ -613,4 +619,15 @@ body,
   background: var(--bg-card) !important;
   border: 1px solid var(--border-subtle) !important;
   border-radius: 10px !important;
+}
+
+@keyframes wbModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }

@@ -36,8 +36,8 @@ import {
   shortTrackTitle,
 } from '../../windows/focusMusic';
 import {
-  BUILTIN_AMBIENT_SOUNDS,
   getFocusSceneById,
+  resolveEffectiveAmbientDescriptor,
 } from '../../windows/focusScenes';
 
 const FocusMusicDrawer = lazy(() =>
@@ -92,6 +92,8 @@ export const PomodoroView: React.FC = () => {
   const pomoVersion = useDataStore((s) => s.pomodoroVersion);
   const todosVersion = useDataStore((s) => s.todosVersion);
   const bumpPomodoro = useDataStore((s) => s.bumpPomodoro);
+  const bumpTodos = useDataStore((s) => s.bumpTodos);
+  const bumpCheckin = useDataStore((s) => s.bumpCheckin);
 
   const mode = usePomodoroStore((s) => s.mode);
   const status = usePomodoroStore((s) => s.status);
@@ -283,8 +285,8 @@ export const PomodoroView: React.FC = () => {
 
   const activeAmbientInfo = useMemo(() => {
     if (!ambientPreviewPlaying) return null;
-    return BUILTIN_AMBIENT_SOUNDS.find((s) => s.id === fsCfg?.ambientSound) || null;
-  }, [ambientPreviewPlaying, fsCfg?.ambientSound]);
+    return resolveEffectiveAmbientDescriptor(fsCfg?.ambientSound, fsCfg?.sceneId, customSounds);
+  }, [ambientPreviewPlaying, fsCfg?.ambientSound, fsCfg?.sceneId, customSounds]);
 
   const anyAudioPlaying = musicPlaying || Boolean(activeAmbientInfo);
 
@@ -710,7 +712,7 @@ export const PomodoroView: React.FC = () => {
             )}
           </button>
 
-          {mode === 'stopwatch' || elapsed >= 60 ? (
+          {(mode === 'focus' || mode === 'stopwatch') && elapsed >= 60 ? (
             <button
               type="button"
               onClick={finishEarlyAndSave}
@@ -1024,6 +1026,8 @@ export const PomodoroView: React.FC = () => {
                 setDeleteSessionTarget(null);
                 await window.workbenchAPI.pomodoro.deleteSession(targetId);
                 bumpPomodoro();
+                bumpTodos();
+                bumpCheckin();
                 pushToast('已删除专注记录', 'info');
               }}
               className="wb-btn-danger text-xs"

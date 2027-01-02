@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -58,13 +58,25 @@ export const TodoDetailDrawer: React.FC<TodoDetailDrawerProps> = ({
   const [linkedGoalId, setLinkedGoalId] = useState('');
   const [goalIncrementDraft, setGoalIncrementDraft] = useState('1');
   const [newSubtask, setNewSubtask] = useState('');
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const descInputRef = useRef<HTMLTextAreaElement>(null);
+  const prevTodoIdRef = useRef<number | null>(null);
 
   const todoId = todo?.id ?? null;
 
   useEffect(() => {
-    if (!todo) return;
-    setTitle(todo.title);
-    setDescription(todo.description);
+    if (!todo) {
+      prevTodoIdRef.current = null;
+      return;
+    }
+    const idChanged = prevTodoIdRef.current !== todo.id;
+    prevTodoIdRef.current = todo.id;
+    if (idChanged || document.activeElement !== titleInputRef.current) {
+      setTitle(todo.title);
+    }
+    if (idChanged || document.activeElement !== descInputRef.current) {
+      setDescription(todo.description);
+    }
     setCategory(todo.category);
     setPriority(todo.priority);
     setDueDate(todo.due_date || '');
@@ -72,9 +84,21 @@ export const TodoDetailDrawer: React.FC<TodoDetailDrawerProps> = ({
     setLinkedNote(todo.linked_note_path || '');
     setLinkedGoalId(todo.goal_id ? String(todo.goal_id) : '');
     setGoalIncrementDraft(String(todo.goal_increment || 1));
-    setNewSubtask('');
+    if (idChanged) setNewSubtask('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todoId]);
+  }, [
+    todoId,
+    todo?.updated_at,
+    todo?.title,
+    todo?.description,
+    todo?.category,
+    todo?.priority,
+    todo?.due_date,
+    todo?.estimated_pomodoros,
+    todo?.linked_note_path,
+    todo?.goal_id,
+    todo?.goal_increment,
+  ]);
 
   const selectableGoals = useMemo(
     () => goals.filter((g) => g.status !== 'archived'),
@@ -198,6 +222,7 @@ export const TodoDetailDrawer: React.FC<TodoDetailDrawerProps> = ({
         {/* Title */}
         <div>
           <input
+            ref={titleInputRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={() => {
@@ -385,6 +410,7 @@ export const TodoDetailDrawer: React.FC<TodoDetailDrawerProps> = ({
         <div>
           <label className="text-xs text-txt-muted block mb-1">备注说明</label>
           <textarea
+            ref={descInputRef}
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}

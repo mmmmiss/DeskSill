@@ -173,4 +173,26 @@ export const MIGRATIONS: Migration[] = [
       UPDATE todo_goals SET status = 'not_started' WHERE status = 'active' AND current_value = 0;
     `,
   },
+  {
+    version: 6,
+    name: 'diagrams_index_composite_pk',
+    sql: `
+      CREATE TABLE IF NOT EXISTS diagrams_index_new (
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        path TEXT NOT NULL,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        item_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (kind, id)
+      );
+      INSERT OR REPLACE INTO diagrams_index_new (id, kind, title, path, tags_json, item_count, updated_at, created_at)
+      SELECT id, kind, title, path, tags_json, item_count, updated_at, created_at FROM diagrams_index;
+      DROP TABLE diagrams_index;
+      ALTER TABLE diagrams_index_new RENAME TO diagrams_index;
+      CREATE INDEX IF NOT EXISTS idx_diagrams_kind ON diagrams_index(kind);
+    `,
+  },
 ];

@@ -276,7 +276,7 @@ describe('Long-term goals & bidirectional todo sync', () => {
       const versions = upgraded
         .all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version ASC')
         .map((r) => Number(r.version));
-      expect(versions).toEqual([1, 2, 3, 4, 5]);
+      expect(versions).toEqual([1, 2, 3, 4, 5, 6]);
 
       const todo1 = getTodoById(upgraded, 1);
       expect(todo1.title).toBe('背诵政治核心考点');

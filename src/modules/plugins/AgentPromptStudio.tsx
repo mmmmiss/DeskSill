@@ -312,7 +312,7 @@ export const AgentPromptStudio: React.FC = () => {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1 mt-1">
-                    {parsedPreview.bundle.manifest.permissions.map((perm) => (
+                    {(parsedPreview.bundle.manifest.permissions || []).map((perm) => (
                       <span
                         key={perm}
                         className="text-[10px] px-2 py-0.5 rounded-full bg-card border border-border text-txt-secondary"

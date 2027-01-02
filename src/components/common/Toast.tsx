@@ -10,7 +10,11 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0 || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="fixed bottom-5 right-5 z-[45] flex flex-col gap-2 pointer-events-none">
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-5 right-5 z-[130] flex flex-col gap-2 pointer-events-none"
+    >
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -44,6 +48,7 @@ export const ToastContainer: React.FC = () => {
           )}
           <button
             type="button"
+            aria-label="关闭提示"
             onClick={() => dismissToast(t.id)}
             className="text-txt-muted hover:text-txt p-0.5 rounded"
           >

@@ -4,7 +4,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import { closeDatabase, getDb, initDatabase } from '../electron/db/database';
-import { readNoteDetailFromDisk, saveNoteWithConflictCheck } from '../electron/ipc/notes.ipc';
+import { readNoteDetailFromDisk, renameNoteFile, saveNoteWithConflictCheck } from '../electron/ipc/notes.ipc';
 import {
   buildCatalogMirrorUrls,
   fetchOfficialPluginCatalog,
@@ -55,7 +55,7 @@ describe('v1.4.0 official plugin catalog & safe uninstall', () => {
           version: '2.2.0',
           description: '背词工具',
           zipPath: 'dist/vocab-notebook.zip',
-          permissions: ['storage', 'toast', 'hack:bad'],
+          permissions: ['storage', 'toast', 'openExternal', 'hack:bad'],
           sha256: 'a'.repeat(64),
         },
         {
@@ -68,7 +68,7 @@ describe('v1.4.0 official plugin catalog & safe uninstall', () => {
     });
     expect(parsed).toHaveLength(1);
     expect(parsed[0].id).toBe('vocab-notebook');
-    expect(parsed[0].permissions).toEqual(['storage', 'toast']);
+    expect(parsed[0].permissions).toEqual(['storage', 'toast', 'openExternal']);
   });
 
   it('fetches local official plugin catalog, installs with SHA-256 verification, upgrades preserving KV, and rejects tampered SHA-256', async () => {
@@ -198,6 +198,131 @@ describe('v1.4.0 workspace ZIP backup & restore', () => {
     fs.writeFileSync(randomPath, await randomZip.generateAsync({ type: 'nodebuffer' }));
 
     await expect(restoreWorkspaceZip(ws, randomPath)).rejects.toThrow('有效的 DeskSill 工作区备份');
+  });
+
+  it('rejects zip-bomb payloads mid-stream and excessive entry counts without touching live data', async () => {
+    const parentDir = makeTempDir('desksill-zipbomb-');
+    const ws = path.join(parentDir, 'workspace');
+    ensureWorkspaceDirs(ws);
+    await initDatabase(ws);
+    const liveNote = path.join(ws, 'notes', 'keep.md');
+    fs.writeFileSync(liveNote, '---\ntitle: keep\n---\n\nsafe', 'utf-8');
+
+    const bombZip = new JSZip();
+    bombZip.file('notes/bomb.md', Buffer.alloc(256 * 1024, 0x41));
+    const bombPath = path.join(parentDir, 'bomb.zip');
+    fs.writeFileSync(
+      bombPath,
+      await bombZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+    );
+
+    await expect(
+      restoreWorkspaceZip(ws, bombPath, { maxTotalBytes: 32 * 1024 })
+    ).rejects.toThrow('超过安全上限');
+    expect(fs.readFileSync(liveNote, 'utf-8')).toContain('safe');
+
+    const manyZip = new JSZip();
+    for (let i = 0; i < 6; i++) {
+      manyZip.file(`notes/n${i}.md`, 'hi');
+    }
+    const manyPath = path.join(parentDir, 'many.zip');
+    fs.writeFileSync(manyPath, await manyZip.generateAsync({ type: 'nodebuffer' }));
+    await expect(restoreWorkspaceZip(ws, manyPath, { maxEntries: 3 })).rejects.toThrow(
+      '文件数量超过安全上限'
+    );
+    expect(fs.readFileSync(liveNote, 'utf-8')).toContain('safe');
+  });
+
+  it('skips symlinks during streamed export when supported by the OS', async () => {
+    const parentDir = makeTempDir('desksill-symlink-');
+    const ws = path.join(parentDir, 'workspace');
+    const outsideDir = path.join(parentDir, 'outside');
+    const backupZip = path.join(parentDir, 'backup.zip');
+    ensureWorkspaceDirs(ws);
+    await initDatabase(ws);
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(path.join(outsideDir, 'secret.txt'), 'nope', 'utf-8');
+    fs.writeFileSync(path.join(ws, 'notes', 'real.md'), '---\ntitle: real\n---\n\nok', 'utf-8');
+
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideDir, path.join(ws, 'notes', 'linked-dir'), 'junction');
+      symlinkCreated = true;
+    } catch {
+      symlinkCreated = false;
+    }
+
+    const exported = await exportWorkspaceZip(ws, backupZip);
+    expect(exported.fileCount).toBeGreaterThanOrEqual(2);
+    const loaded = await JSZip.loadAsync(fs.readFileSync(backupZip));
+    if (symlinkCreated) {
+      expect(Object.keys(loaded.files).some((k) => k.includes('secret.txt'))).toBe(false);
+    }
+    expect(Object.keys(loaded.files).some((k) => k.endsWith('real.md'))).toBe(true);
+  });
+});
+
+describe('custom YAML frontmatter preservation & BOM handling', () => {
+  it('preserves custom frontmatter keys across save, conflict copy, and rename', async () => {
+    const ws = makeTempDir('desksill-fm-');
+    ensureWorkspaceDirs(ws);
+    await initDatabase(ws);
+    const notesRoot = path.join(ws, 'notes');
+    const filePath = path.join(notesRoot, 'ObsidianShared.md');
+
+    const bomContent =
+      '\uFEFF---\n' +
+      'title: ObsidianShared\n' +
+      'tags: ["笔记"]\n' +
+      'aliases: ["别名A", "别名B"]\n' +
+      'author: "Alice"\n' +
+      'status: "draft"\n' +
+      'rating: 5\n' +
+      'published: false\n' +
+      '---\n\n正文第一版';
+    fs.writeFileSync(filePath, bomContent, 'utf-8');
+
+    const opened = readNoteDetailFromDisk(notesRoot, 'ObsidianShared.md');
+    expect(opened.frontmatter.author).toBe('Alice');
+    expect(opened.frontmatter.aliases).toEqual(['别名A', '别名B']);
+    expect(opened.content).toBe('\n正文第一版');
+
+    // Normal save preserves extra frontmatter
+    const saved = saveNoteWithConflictCheck(notesRoot, {
+      path: 'ObsidianShared.md',
+      title: 'ObsidianShared',
+      tags: ['笔记', '更新'],
+      content: '正文第二版',
+      baseHash: opened.contentHash,
+    });
+    expect(saved.conflict).toBe(false);
+    const afterSave = readNoteDetailFromDisk(notesRoot, 'ObsidianShared.md');
+    expect(afterSave.frontmatter.aliases).toEqual(['别名A', '别名B']);
+    expect(afterSave.frontmatter.author).toBe('Alice');
+    expect(afterSave.frontmatter.status).toBe('draft');
+    expect(afterSave.frontmatter.rating).toBe(5);
+    expect(afterSave.frontmatter.published).toBe(false);
+
+    // Conflict copy preserves extra frontmatter
+    const copy = saveNoteWithConflictCheck(notesRoot, {
+      path: 'ObsidianShared.md',
+      title: 'ObsidianShared',
+      tags: ['笔记'],
+      content: '冲突正文',
+      saveAsConflictCopy: true,
+    });
+    expect(copy.frontmatter.author).toBe('Alice');
+    expect(copy.frontmatter.aliases).toEqual(['别名A', '别名B']);
+
+    // Rename preserves extra frontmatter
+    const renamed = renameNoteFile(notesRoot, 'ObsidianShared.md', 'RenamedShared');
+    expect(renamed.path).toBe('RenamedShared.md');
+    const afterRename = readNoteDetailFromDisk(notesRoot, 'RenamedShared.md');
+    expect(afterRename.frontmatter.aliases).toEqual(['别名A', '别名B']);
+    expect(afterRename.frontmatter.author).toBe('Alice');
+    expect(afterRename.frontmatter.status).toBe('draft');
+    expect(afterRename.frontmatter.rating).toBe(5);
+    expect(afterRename.frontmatter.published).toBe(false);
   });
 });
 

@@ -31,24 +31,24 @@
 
 > **完全免费、无广告、无会员、无需注册登录**，双击即可开始使用。点击下方对应系统的链接即可直接下载：
 >
-> ☁️ **国内免梯高速下载（夸克网盘分流 · 含 Win / Mac 全套 v1.4.0，安装后可软件内一键升级 v1.4.1）**：**[点击打开夸克网盘](https://pan.quark.cn/s/e4ca051c9679)** · 提取码：**`3EJd`**（文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
+> ☁️ **国内免梯高速下载（夸克网盘分流 · 含 Win / Mac 全套 v1.4.0，安装后可软件内一键升级 v1.4.2）**：**[点击打开夸克网盘](https://pan.quark.cn/s/e4ca051c9679)** · 提取码：**`3EJd`**（文件均通过 `SHA256SUMS.txt` 校验，与 GitHub Releases 完全一致）
 
 | 你的电脑 | 推荐下载版本 | 体积 | 说明 |
 | :--- | :--- | :---: | :--- |
-| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.4.1-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-win-x64.zip)） | 231.4 MB | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
-| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.4.1-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-portable.exe)） | 199.0 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
-| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.4.1-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-Setup.exe)） | 294.8 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
-| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.4.1-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-arm64.dmg)） | 220.8 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-arm64.zip)） |
-| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.4.1-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-x64.dmg)） | 225.3 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/DeskSill-1.4.1-mac-x64.zip)） |
+| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.4.2-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-win-x64.zip)） | 待构建同步 | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
+| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.4.2-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe)） | 待构建同步 | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
+| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.4.2-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-Setup.exe)） | 待构建同步 | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
+| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.4.2-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.dmg)） | 待构建同步 | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.zip)） |
+| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.4.2-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.dmg)） | 待构建同步 | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.zip)） |
 
-> ✨ **从 `v1.3.0` 起支持应用内一键在线更新**（覆盖 Windows 便携/安装/ZIP 与 macOS，支持 SHA256 校验与国内镜像兜底，原地升级 **100% 保留本地数据**）。已安装 `v1.3.0` / `v1.4.0` 的用户在软件内点击「检查更新」即可无损升级到 `v1.4.1`；老版本（v1.1 / v1.2）覆盖下载一次即可。
+> ✨ **从 `v1.3.0` 起支持应用内一键在线更新**（覆盖 Windows 便携/安装/ZIP 与 macOS，支持 SHA256 校验与多源镜像一致性验证，原地升级 **100% 保留本地数据**）。已安装 `v1.3.0` / `v1.4.0` / `v1.4.1` 的用户在软件内点击「检查更新」即可无损升级到 `v1.4.2`；老版本（v1.1 / v1.2）覆盖下载一次即可。
 >
-> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本、更新日志与 **[SHA256SUMS.txt](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.1/SHA256SUMS.txt)** 哈希校验文件。
+> 👉 也可以前往 **[Releases 全部版本页](https://github.com/mmmmiss/DeskSill/releases)** 查看所有历史版本、更新日志与 **[SHA256SUMS.txt](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/SHA256SUMS.txt)** 哈希校验文件。
 
 <details open>
-<summary><b>🔄 已下载老版本（v1.1 / v1.2 / v1.3 / v1.4.0）怎么快速无损升级到 v1.4.1？</b></summary>
+<summary><b>🔄 已下载老版本（v1.1 / v1.2 / v1.3 / v1.4.0 / v1.4.1）怎么快速无损升级到 v1.4.2？</b></summary>
 
-**不用删数据！你的笔记、待办、打卡、导图、壁纸和插件 100% 全部自动保留。已在 `v1.3.0` / `v1.4.0` 的用户可直接在软件右上角或设置页一键在线升级。**
+**不用删数据！你的笔记、待办、打卡、导图、壁纸和插件 100% 全部自动保留。已在 `v1.3.0` / `v1.4.0` / `v1.4.1` 的用户可直接在软件右上角或设置页一键在线升级。**
 
 - **绿色解压版（ZIP）**：关掉旧软件 → 下载新版 ZIP 解压覆盖旧文件夹（不会影响你的数据目录）→ 打开即可。
 - **单文件便携版（`portable.exe`）**：关掉旧软件 → 把新版 `.exe` 放到旧 `.exe` 同一个文件夹里（旁边有 `WorkbenchData` 文件夹），直接双击新版打开即可（旧 `.exe` 确认没问题后可删）。
@@ -64,7 +64,7 @@
 
 因个人免费开源软件暂未完成受信任数字签名（正在申请 SignPath Foundation 免费开源代码签名，详见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)），浏览器或系统首次下载/打开时可能例行弹出提示，**所有发行包均由公开 GitHub Actions 构建并附带 `SHA256SUMS.txt` 校验**，放心放行即可：
 
-- **Edge 下载栏提示「很少有人下载 DeskSill-1.4.1-portable.exe」**：
+- **Edge 下载栏提示「很少有人下载 DeskSill-1.4.2-portable.exe」**：
   将鼠标移到该下载项上 → 点击右侧 **`...`** → 选择 **「保留」** → 点击 **「显示更多」** → 点击 **「仍然保留」**（或者直接下载上方的 **Windows 绿色 `.zip` 压缩包**）。
 - **Windows 弹出蓝色提示「Windows 已保护你的电脑」**：
   点击左上角小字 **「更多信息」** → 点击下方 **「仍要运行」** 即可正常启动（只需点一次）。
@@ -86,13 +86,13 @@
 
 ### 1. 🪟 4K 沉浸专注自习室（审美在线，即刻进入心流）
 - **6 款精选 4K 静谧书房壁纸**：雪山书房、京都樱庭、雨山暖灯、晨雾林屋、晴夏海窗、星夜阁楼，搭配轻柔氛围动态微粒。
-- **4 款真 4K 自然实景动态壁纸**：樱花富士、蓝天碧海、晴空草坡、金秋静湖，固定机位自然微动，久看不晕。
+- **4 款原创真 4K 自然实景无缝动态壁纸（v1.4.2 全面瘦身 ~60 MB）**：樱花富士、蓝天碧海、晴空草坡、金秋静湖，无水印固定机位自然微动，久看不晕。
 - **6 款真实自然环境白噪音**：海浪拍岸、窗外细雨、山涧清泉、林间微风、篝火噼啪、夏夜虫鸣，可独立调音量。
 - **右侧沉浸音乐台 & 双轨白噪音混音**：内置 7 首精选离线专注纯音乐（列表/单曲/随机播放），支持多选导入本地音频，可与 6 款自然白噪音独立调音叠加。
 - **Windows 原生进程级勿扰模式**：基于系统 Core Audio / WASAPI，一键或开始专注时自动静音微信 / QQ / 飞书 / 浏览器 / 系统提示音，绝不静音 DeskSill 音频，关闭或退出自动恢复。
 - **极速启动与轻量瘦身（v1.4.0）**：优化冷启动与首次进入专注模式的加载速度，统一全局下拉/日期/开关控件体验，并精简资源体积，Windows 单文件便携版压缩至 199 MB。
 - **无限自定义**：支持**一键从本机 Wallpaper Engine 创意工坊导入动态壁纸**，也可导入任意本地 `.mp4 / .webm / .gif / 图片` 与 `.mp3 / .wav` 音频。
-- **专注不打扰**：开始专注自动进入纯净全屏，隐藏任务栏与多余控件；**轻滑鼠标或按 `Esc` 立即平滑淡出**，计时后台不中断。
+- **专注不打扰**：开始专注自动进入纯净全屏，隐藏任务栏与多余控件；支持**点击退出 / 轻滑鼠标退出（高/低双档灵敏度）或按 `Esc` 立即平滑淡出**，计时后台不中断。
 
 <a id="ai-plugin"></a>
 ### 2. 🤖 AI Agent 插件工坊（不会写代码也能加功能）
@@ -199,8 +199,8 @@ DeskSill/                       # Windows 便携版位于 exe 同级 WorkbenchDa
 <summary><b>1. 从 GitHub 下载安装包很慢怎么办？</b></summary>
 
 如果在国内网络环境直接点击下载速度较慢，可以：
-- **最推荐**：直接使用 **[夸克网盘分流](https://pan.quark.cn/s/e4ca051c9679)**（提取码 **`3EJd`**），含 Win / Mac 全套 `v1.4.0` 安装包（已通过 `SHA256SUMS.txt` 校验，打开后可软件内一键升级 `v1.4.1`）；
-- 或点击上方下载表中的 **`[国内加速]`** 直链，也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.4.1-portable.exe`（免安装直接运行）。
+- **最推荐**：直接使用 **[夸克网盘分流](https://pan.quark.cn/s/e4ca051c9679)**（提取码 **`3EJd`**），含 Win / Mac 全套 `v1.4.0` 安装包（已通过 `SHA256SUMS.txt` 校验，打开后可软件内一键升级 `v1.4.2`）；
+- 或点击上方下载表中的 **`[国内加速]`** 直链，也可以直接前往 [Releases 页面](https://github.com/mmmmiss/DeskSill/releases) 选择单文件便携版 `DeskSill-1.4.2-portable.exe`（免安装直接运行）。
 
 </details>
 

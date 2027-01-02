@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import JSZip from 'jszip';
 import { closeDatabase, getDb, initDatabase } from './db/database';
 import { parseMarkdownFile } from './utils/markdownMeta';
@@ -280,6 +282,58 @@ export function initializeWorkspaceData(workspacePath: string): void {
   reindexWorkspace(workspacePath);
 }
 
+const ALREADY_COMPRESSED_EXTS = new Set([
+  '.mp4',
+  '.webm',
+  '.mov',
+  '.mkv',
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.mp3',
+  '.m4a',
+  '.ogg',
+  '.aac',
+  '.zip',
+  '.gz',
+  '.7z',
+]);
+
+function createLazyFileStream(filePath: string): Readable {
+  let inner: fs.ReadStream | null = null;
+  let started = false;
+  return new Readable({
+    read() {
+      if (started) {
+        inner?.resume();
+        return;
+      }
+      started = true;
+      inner = fs.createReadStream(filePath);
+      inner.on('data', (chunk) => {
+        if (!this.push(chunk)) {
+          inner?.pause();
+        }
+      });
+      inner.on('end', () => {
+        this.push(null);
+      });
+      inner.on('error', (err) => {
+        this.destroy(err);
+      });
+    },
+    destroy(err, callback) {
+      if (inner) {
+        inner.destroy();
+        inner = null;
+      }
+      callback(err);
+    },
+  });
+}
+
 export async function exportWorkspaceZip(
   workspacePath: string,
   targetZipPath: string
@@ -293,27 +347,42 @@ export async function exportWorkspaceZip(
     const entries = fs.readdirSync(absDir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.name.endsWith('.tmp') || entry.name.startsWith('.workbench-restore-tmp-')) continue;
+      if (entry.isSymbolicLink()) continue;
       const full = path.join(absDir, entry.name);
       const zipPath = zipPrefix ? `${zipPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         zip.folder(zipPath);
         addDir(full, zipPath);
-      } else {
-        zip.file(zipPath, fs.readFileSync(full));
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        const isCompressed = ALREADY_COMPRESSED_EXTS.has(ext);
+        zip.file(zipPath, createLazyFileStream(full), {
+          compression: isCompressed ? 'STORE' : 'DEFLATE',
+          compressionOptions: isCompressed ? undefined : { level: 6 },
+        });
         fileCount++;
       }
     }
   }
 
   addDir(workspacePath, '');
-  const buf = await zip.generateAsync({
-    type: 'nodebuffer',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
-  });
   fs.mkdirSync(path.dirname(targetZipPath), { recursive: true });
-  fs.writeFileSync(targetZipPath, buf);
-  return { fileCount, sizeBytes: buf.length };
+  const tmpZipPath = `${targetZipPath}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    await pipeline(
+      zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true }),
+      fs.createWriteStream(tmpZipPath)
+    );
+    fs.renameSync(tmpZipPath, targetZipPath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpZipPath, { force: true });
+    } catch {
+      // ignore temp cleanup failure
+    }
+    throw err;
+  }
+  return { fileCount, sizeBytes: fs.statSync(targetZipPath).size };
 }
 
 const WORKSPACE_MANAGED_DIRS = [
@@ -356,7 +425,15 @@ function hasUnsafeZipPath(rawName: string): boolean {
   return normalized.split('/').some((seg) => seg === '..');
 }
 
-function assertSafeRawZipHeaders(zipBuf: Buffer): void {
+export const DEFAULT_MAX_RESTORE_ZIP_BYTES = 4 * 1024 * 1024 * 1024;
+export const DEFAULT_MAX_RESTORE_ENTRIES = 20_000;
+export const DEFAULT_MAX_RESTORE_SINGLE_FILE_BYTES = 1024 * 1024 * 1024;
+export const DEFAULT_MAX_RESTORE_TOTAL_BYTES = 4 * 1024 * 1024 * 1024;
+
+function assertSafeRawZipHeaders(
+  zipBuf: Buffer,
+  maxSingleFileBytes = DEFAULT_MAX_RESTORE_SINGLE_FILE_BYTES
+): void {
   // Locate End of Central Directory (PK\x05\x06) to avoid false-positive signature matches inside compressed payloads
   let eocdOffset = -1;
   const minEocd = Math.max(0, zipBuf.length - 65557);
@@ -396,6 +473,10 @@ function assertSafeRawZipHeaders(zipBuf: Buffer): void {
           break;
         }
         verifiedViaCentralDir = true;
+        const uncompressedSize = zipBuf.readUInt32LE(offset + 24);
+        if (uncompressedSize !== 0xffffffff && uncompressedSize > maxSingleFileBytes) {
+          throw new Error('备份包解压体积超过安全上限，疑似异常压缩包');
+        }
         const nameLen = zipBuf.readUInt16LE(offset + 28);
         const extraLen = zipBuf.readUInt16LE(offset + 30);
         const commentLen = zipBuf.readUInt16LE(offset + 32);
@@ -465,7 +546,10 @@ function assertSafeRawZipHeaders(zipBuf: Buffer): void {
       if (hasUnsafeZipPath(rawEntryName)) {
         throw new Error(`备份包包含非法路径：${rawEntryName}`);
       }
-      if ((flags & 0x08) !== 0 || compSize === 0xffffffff) {
+      if ((flags & 0x08) !== 0) {
+        throw new Error('备份包格式异常：缺少有效的中央目录校验信息');
+      }
+      if (compSize === 0xffffffff) {
         break;
       }
       pos += 30 + nameLen + extraLen + compSize;
@@ -494,7 +578,13 @@ function moveDirSafe(srcDir: string, destDir: string): void {
 export async function restoreWorkspaceZip(
   workspacePath: string,
   zipFilePath: string,
-  options?: { preBackupDir?: string }
+  options?: {
+    preBackupDir?: string;
+    maxZipBytes?: number;
+    maxEntries?: number;
+    maxSingleFileBytes?: number;
+    maxTotalBytes?: number;
+  }
 ): Promise<{
   ok: true;
   restoredFiles: number;
@@ -507,9 +597,21 @@ export async function restoreWorkspaceZip(
   }
   isRestoringWorkspace = true;
 
+  const maxZipBytes = options?.maxZipBytes ?? DEFAULT_MAX_RESTORE_ZIP_BYTES;
+  const maxEntries = options?.maxEntries ?? DEFAULT_MAX_RESTORE_ENTRIES;
+  const maxSingleFileBytes = options?.maxSingleFileBytes ?? DEFAULT_MAX_RESTORE_SINGLE_FILE_BYTES;
+  const maxTotalBytes = options?.maxTotalBytes ?? DEFAULT_MAX_RESTORE_TOTAL_BYTES;
+
   try {
     if (!fs.existsSync(zipFilePath)) {
       throw new Error('备份文件不存在');
+    }
+    const zipStat = fs.statSync(zipFilePath);
+    if (!zipStat.isFile() || zipStat.size < 22) {
+      throw new Error('所选文件不是有效的 ZIP 压缩包');
+    }
+    if (zipStat.size > maxZipBytes) {
+      throw new Error('备份包体积超过安全上限');
     }
     const zipBuf = fs.readFileSync(zipFilePath);
     if (zipBuf.length < 22 || zipBuf[0] !== 0x50 || zipBuf[1] !== 0x4b) {
@@ -517,7 +619,7 @@ export async function restoreWorkspaceZip(
     }
 
     // Validate Central Directory & Local File Headers before JSZip normalization
-    assertSafeRawZipHeaders(zipBuf);
+    assertSafeRawZipHeaders(zipBuf, maxSingleFileBytes);
 
     const zip = await JSZip.loadAsync(zipBuf);
     const rawNames = Object.keys(zip.files).filter((name) => {
@@ -566,6 +668,9 @@ export async function restoreWorkspaceZip(
     if (!hasRecognizedMarker || normalizedEntries.length === 0) {
       throw new Error('该 ZIP 不是有效的 DeskSill 工作区备份包');
     }
+    if (normalizedEntries.length > maxEntries) {
+      throw new Error('备份包文件数量超过安全上限');
+    }
 
     // Stage extraction inside workspace (same volume) first so entire ZIP is validated before touching live data
     const stamp = formatLocalDateStamp();
@@ -575,6 +680,7 @@ export async function restoreWorkspaceZip(
     const preBackupPath = path.join(preBackupDir, `恢复前自动备份-${stamp}.zip`);
 
     let restoredFiles = 0;
+    let totalExtractedBytes = 0;
     try {
       for (const item of normalizedEntries) {
         const dest = resolveSafeSubPath(stagingDir, item.relPath, { requireChild: true });
@@ -583,8 +689,24 @@ export async function restoreWorkspaceZip(
           continue;
         }
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        const data = await zip.files[item.zipName].async('nodebuffer');
-        fs.writeFileSync(dest, data);
+        let entryBytes = 0;
+        const byteLimitTransform = new Transform({
+          transform(chunk, _enc, cb) {
+            const len = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk);
+            entryBytes += len;
+            totalExtractedBytes += len;
+            if (entryBytes > maxSingleFileBytes || totalExtractedBytes > maxTotalBytes) {
+              cb(new Error('备份包解压体积超过安全上限，疑似异常压缩包'));
+              return;
+            }
+            cb(null, chunk);
+          },
+        });
+        await pipeline(
+          zip.files[item.zipName].nodeStream('nodebuffer'),
+          byteLimitTransform,
+          fs.createWriteStream(dest)
+        );
         restoredFiles++;
       }
 

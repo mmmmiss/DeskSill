@@ -7,6 +7,12 @@ import { closeDatabase, getDb, initDatabase } from './db/database';
 import { registerAllIpc } from './ipc';
 import { seedExamplePluginsIfNeeded } from './plugins/builtinExamples';
 import {
+  buildPluginCsp,
+  hasSensitiveReadPermission,
+  isPluginActiveDocPath,
+  isPluginHtmlEntryPath,
+} from './plugins/pluginCsp';
+import {
   getPluginSdkScript,
   injectPluginHtmlHead,
   isPluginAccentPreset,
@@ -248,17 +254,7 @@ function sendWhenReady(win: BrowserWindow, fn: () => void): void {
 }
 
 function attachWindowNavigationGuards(win: BrowserWindow, allowPluginSubframes = false): void {
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    try {
-      const u = new URL(url);
-      if (u.protocol === 'http:' || u.protocol === 'https:') {
-        shell.openExternal(u.toString()).catch(() => {});
-      }
-    } catch {
-      // ignore invalid URLs
-    }
-    return { action: 'deny' };
-  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   const distIndexUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).toString();
@@ -464,15 +460,15 @@ function focusMainWindow(): void {
 
 function createFloatingWindow(): BrowserWindow {
   const display = screen.getPrimaryDisplay();
-  const { width, height } = display.workAreaSize;
+  const { x: waX, y: waY, width, height } = display.workArea;
   const winW = 286;
   const winH = 114;
 
   const win = new BrowserWindow({
     width: winW,
     height: winH,
-    x: width - winW - 28,
-    y: height - winH - 28,
+    x: Math.round(waX + width - winW - 28),
+    y: Math.round(waY + height - winH - 28),
     frame: false,
     resizable: false,
     alwaysOnTop: true,
@@ -906,10 +902,10 @@ function setupMediaProtocol(): void {
 
 function setupPluginProtocol(): void {
   const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-_]{1,48}$/;
-  protocol.handle('workbench-plugin', (req) => {
+  protocol.handle('workbench-plugin', async (req) => {
     try {
       const url = new URL(req.url);
-      if (url.hostname === '__sdk' && url.pathname === '/sdk.js') {
+      if ((url.hostname === 'desksill-sdk' || url.hostname === '__sdk') && url.pathname === '/sdk.js') {
         return new Response(getPluginSdkScript(), {
           status: 200,
           headers: {
@@ -926,6 +922,11 @@ function setupPluginProtocol(): void {
       let relPath = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
       if (!relPath) relPath = 'index.html';
 
+      const cfg = loadConfig();
+      if ((cfg.disabledPlugins || []).includes(pluginId)) {
+        return new Response('Plugin is disabled', { status: 403 });
+      }
+
       const pluginDir = resolveSafeSubPath(path.join(currentWorkspacePath, 'plugins'), pluginId, {
         requireChild: true,
       });
@@ -934,7 +935,21 @@ function setupPluginProtocol(): void {
         return new Response('Plugin file not found', { status: 404 });
       }
 
-      if (fullPath.toLowerCase().endsWith('.html')) {
+      let hasSensitiveRead = false;
+      try {
+        const manifestPath = path.join(pluginDir, 'manifest.json');
+        if (fs.existsSync(manifestPath)) {
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
+            permissions?: unknown;
+          };
+          hasSensitiveRead = hasSensitiveReadPermission(manifest.permissions);
+        }
+      } catch {
+        hasSensitiveRead = true;
+      }
+      const csp = buildPluginCsp(pluginId, hasSensitiveRead);
+
+      if (isPluginHtmlEntryPath(fullPath)) {
         let html = fs.readFileSync(fullPath, 'utf-8');
         const themeParam = url.searchParams.get('_t');
         const isDark =
@@ -943,30 +958,8 @@ function setupPluginProtocol(): void {
         const isWidget = url.searchParams.get('_m') === 'widget';
         const validAccent: AccentPreset = isPluginAccentPreset(accentParam)
           ? accentParam
-          : loadConfig().accentColor || 'sky';
+          : cfg.accentColor || 'sky';
         html = injectPluginHtmlHead(html, isDark, validAccent, isWidget);
-
-        let hasSensitiveRead = false;
-        try {
-          const manifestPath = path.join(pluginDir, 'manifest.json');
-          if (fs.existsSync(manifestPath)) {
-            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
-              permissions?: unknown;
-            };
-            const perms = Array.isArray(manifest.permissions) ? manifest.permissions : [];
-            hasSensitiveRead = perms.some((p) =>
-              p === 'notes:read' ||
-              p === 'todos:read' ||
-              p === 'pomodoro:read' ||
-              p === 'checkin:read'
-            );
-          }
-        } catch {
-          hasSensitiveRead = true;
-        }
-        const csp = hasSensitiveRead
-          ? "default-src 'self' workbench-plugin: data: blob: 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';"
-          : "default-src 'self' workbench-plugin: data: blob: 'unsafe-inline'; connect-src https:; media-src 'self' data: blob: https:; img-src 'self' data: blob: https:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';";
 
         return new Response(html, {
           status: 200,
@@ -974,11 +967,23 @@ function setupPluginProtocol(): void {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
             'Content-Security-Policy': csp,
+            'X-Content-Type-Options': 'nosniff',
           },
         });
       }
 
-      return net.fetch(pathToFileURL(fullPath).toString());
+      const upstream = await net.fetch(pathToFileURL(fullPath).toString());
+      const headers = new Headers(upstream.headers);
+      headers.set('Content-Security-Policy', csp);
+      headers.set('X-Content-Type-Options', 'nosniff');
+      if (isPluginActiveDocPath(fullPath)) {
+        headers.set('Cache-Control', 'no-store');
+      }
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers,
+      });
     } catch {
       return new Response('Bad plugin request', { status: 400 });
     }
@@ -1162,17 +1167,23 @@ if (!gotLock) {
   app.on('before-quit', (event) => {
     isQuitting = true;
     updaterService?.dispose();
+    if (floatingWindow && !floatingWindow.isDestroyed()) {
+      floatingWindow.destroy();
+      floatingWindow = null;
+    }
     if (dndManager && !dndQuitCleaned) {
       event.preventDefault();
       dndQuitCleaned = true;
       const cleanup = dndManager.dispose().catch(() => {});
       const guard = new Promise<void>((resolve) => setTimeout(resolve, 2600));
       Promise.race([cleanup, guard]).finally(() => {
-        closeDatabase();
         app.quit();
       });
       return;
     }
+  });
+
+  app.on('will-quit', () => {
     closeDatabase();
   });
 

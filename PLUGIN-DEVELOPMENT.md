@@ -34,7 +34,7 @@ DeskSill 采用 **零编译、纯本地、沙箱隔离** 的插件架构。无�
 ```
 
 ### 字段校验规则
-- `id`：必填，仅允许小写字母、数字、`-` 和 `_`，长度 `2–49` 位；禁止保留名（如 `__sdk`）。
+- `id`：必填，仅允许小写字母、数字、`-` 和 `_`，长度 `2–49` 位；禁止保留名（如 `desksill-sdk`、`__sdk`）。
 - `name`：必填，最长 40 个字符。
 - `version`：可选，默认 `"1.0.0"`。
 - `entry`：可选，默认 `"index.html"`，必须是插件目录内的相对 `.html` 文件路径，禁止 `..`。
@@ -43,7 +43,7 @@ DeskSill 采用 **零编译、纯本地、沙箱隔离** 的插件架构。无�
 
 ## 3. 可用权限与 `window.DeskSill` SDK
 
-宿主加载插件页面时会自动注入 `window.DeskSill`（SDK `v1.1`，无需手动 `<script src=...>`；同时保留 `window.StudyDesk` 兼容别名以兼容历史插件）：
+宿主加载插件页面时会自动注入 `window.DeskSill`（SDK `v1.2`，加载自 `workbench-plugin://desksill-sdk/sdk.js`，无需手动 `<script src=...>`；同时自动重写兼容旧版 `workbench-plugin://__sdk/sdk.js` 引用，并保留 `window.StudyDesk` 兼容别名以兼容历史插件）：
 
 - **模式识别**：`window.DeskSill.mode` 返回 `'full' | 'widget'`，`window.DeskSill.isWidget` 返回布尔值；宿主同时在 `<html>` 上设置 `data-desksill-mode="widget" | "full"`，方便通过 CSS `html[data-desksill-mode="widget"]` 定制首页紧凑卡片样式（在 `widget` 模式下宿主会自动将 `--bg-app` 对齐为卡片背景色 `--bg-card`，旧插件无需修改也能无接缝融入首页卡片）。
 
@@ -54,11 +54,12 @@ DeskSill 采用 **零编译、纯本地、沙箱隔离** 的插件架构。无�
 | `theme` | `theme.get()` / `theme.onChange(cb)` | 监听浅/深色模式与强调色（CSS 变量自动注入） |
 | `todos:read` | `todos.list()` | 读取待办清单及完成进度 |
 | `todos:write` | `todos.create({ title, category?, priority?, due_date?, estimated_pomodoros? })` | 向待办清单新增任务 |
-| `notes:read` | `notes.list()` | 读取 Markdown 笔记元信息列表 |
+| `notes:read` | `notes.list()` / `notes.get(path)` | 读取 Markdown 笔记元信息列表与单篇正文 |
 | `notes:write` | `notes.create({ folder?, title, tags?, content })` | 新建 Markdown 笔记 |
 | `pomodoro:read` | `pomodoro.getStats()` / `pomodoro.getLiveState()` | 读取专注统计与实时计时器状态 |
 | `checkin:read` | `checkin.getSummary()` | 读取签到连续天数与活跃统计 |
-| `navigate` | `navigate(moduleId)` | 跳转到工作台其他内置模块 |
+| `navigate` | `navigate(moduleId)` | 跳转到工作台其他内置或已启用插件模块 |
+| `openExternal` | `openExternal(url)` | 经宿主安全校验与用户授权后打开外部链接（支持 `http/https` 及已授权自定义协议） |
 
 ## 4. 自动主题适配 CSS 变量
 
@@ -80,6 +81,8 @@ DeskSill 采用 **零编译、纯本地、沙箱隔离** 的插件架构。无�
 
 ## 6. 安全与离线原则
 
-- 插件运行在 `sandbox="allow-scripts allow-forms allow-modals allow-downloads"` 的隔离 `<iframe>` 中（不授予 `allow-same-origin`）。
+- 插件运行在 `sandbox="allow-scripts allow-forms allow-downloads"` 的隔离 `<iframe>` 中（不授予 `allow-same-origin` 与 `allow-modals`，宿主禁止弹窗外联）。
+- 声明敏感读取权限（如 `todos:read`、`notes:read`、`pomodoro:read`、`checkin:read`）的插件默认启用更严格的零外联 CSP（`connect-src`/`img-src`/`media-src` 仅允许本地同源资源与 `data:`/`blob:`）。
 - 建议保持 **100% 离线、零外部 CDN**，这样你的插件在无网络环境也能秒开稳定运行。
+- 注意：由于 Chromium CSP 规范不允许主机名包含下划线，插件 `id` 建议使用连字符 `-` 而非 `_`。
 - 卸载插件时，对应目录与 `plugin_kv` 中该插件的存储数据会被一并清理。

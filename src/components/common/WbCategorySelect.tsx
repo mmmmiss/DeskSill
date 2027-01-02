@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Plus } from 'lucide-react';
+import { isImeComposing } from '../../core/ime';
 
 export const DEFAULT_CATEGORIES = [
   '学习',
@@ -244,7 +245,7 @@ export const WbCategorySelect: React.FC<WbCategorySelectProps> = ({
                 value={customDraft}
                 onChange={(e) => setCustomDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     e.preventDefault();
                     handleCreateCustom();
                   }

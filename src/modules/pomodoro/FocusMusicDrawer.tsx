@@ -23,7 +23,10 @@ import {
   formatTrackDuration,
   getPlayModeLabel,
 } from '../../windows/focusMusic';
-import { BUILTIN_AMBIENT_SOUNDS } from '../../windows/focusScenes';
+import {
+  BUILTIN_AMBIENT_SOUNDS,
+  resolveEffectiveAmbientDescriptor,
+} from '../../windows/focusScenes';
 
 const SHORT_AMBIENT_LABELS: Record<string, string> = {
   ocean: '海浪',
@@ -91,10 +94,14 @@ export const FocusMusicDrawer: React.FC = () => {
   const fsCfg = config?.focusScreen ?? null;
   const ambientSoundId = fsCfg?.ambientSound || 'auto';
   const ambientVolume = fsCfg?.ambientVolume ?? 0.45;
-  const activeAmbientId =
-    ambientPreviewPlaying && BUILTIN_AMBIENT_SOUNDS.some((s) => s.id === ambientSoundId)
-      ? ambientSoundId
-      : null;
+  const activeAmbientDescriptor = useMemo(
+    () =>
+      ambientPreviewPlaying
+        ? resolveEffectiveAmbientDescriptor(ambientSoundId, fsCfg?.sceneId, customSounds)
+        : null,
+    [ambientPreviewPlaying, ambientSoundId, fsCfg?.sceneId, customSounds]
+  );
+  const activeAmbientId = activeAmbientDescriptor?.id ?? null;
 
   const localTracks = useMemo(() => buildLocalMusicTracks(customSounds), [customSounds]);
   const activeTrack = useMemo(
@@ -105,9 +112,7 @@ export const FocusMusicDrawer: React.FC = () => {
   const visibleTracks = playlistTab === 'builtin' ? BUILTIN_FOCUS_MUSIC : localTracks;
   const effectiveDuration = duration > 0 ? duration : activeTrack.durationSec;
 
-  const activeAmbientLabel = activeAmbientId
-    ? BUILTIN_AMBIENT_SOUNDS.find((s) => s.id === activeAmbientId)?.label || '播放中'
-    : '未开启';
+  const activeAmbientLabel = activeAmbientDescriptor ? activeAmbientDescriptor.label : '未开启';
 
   const handleToggleAmbientChip = async (soundId: string) => {
     const latestFocus = useAppStore.getState().config?.focusScreen;

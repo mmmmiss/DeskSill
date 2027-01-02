@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isImeComposing } from '../../core/ime';
 import {
   ArrowRight,
   CalendarCheck,
@@ -267,7 +268,7 @@ export const CommandPalette: React.FC = () => {
                 e.preventDefault();
                 setActiveIndex((i) => Math.max(0, i - 1));
                 setKeyboardNavSeq((n) => n + 1);
-              } else if (e.key === 'Enter' && combined[activeIndex]) {
+              } else if (e.key === 'Enter' && !isImeComposing(e) && combined[activeIndex]) {
                 e.preventDefault();
                 executeEntry(combined[activeIndex]);
               }

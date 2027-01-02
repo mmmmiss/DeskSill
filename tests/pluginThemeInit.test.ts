@@ -33,7 +33,7 @@ describe('plugin theme init injection', () => {
     const out = injectPluginHtmlHead(html, true, 'sky');
     expect(out.indexOf('__desksill-init-theme')).toBeGreaterThan(out.indexOf('<head>'));
     expect(out.indexOf('__desksill-init-theme')).toBeLessThan(out.indexOf('<title>'));
-    expect(out).toContain('workbench-plugin://__sdk/sdk.js');
+    expect(out).toContain('workbench-plugin://desksill-sdk/sdk.js');
   });
 
   it('injects light mode theme markup without dark class', () => {
@@ -48,19 +48,20 @@ describe('plugin theme init injection', () => {
     const upper = '<html><HEAD><meta charset="utf-8"></HEAD><body></body></html>';
     const upperOut = injectPluginHtmlHead(upper, true, 'sky');
     expect(upperOut).toContain('id="__desksill-init-theme"');
-    expect(upperOut).toContain('workbench-plugin://__sdk/sdk.js');
+    expect(upperOut).toContain('workbench-plugin://desksill-sdk/sdk.js');
 
     const bare = '<div>Minimal plugin</div>';
     const bareOut = injectPluginHtmlHead(bare, true, 'emerald');
     expect(bareOut.startsWith('<style id="__desksill-init-theme">')).toBe(true);
-    expect(bareOut).toContain('workbench-plugin://__sdk/sdk.js');
+    expect(bareOut).toContain('workbench-plugin://desksill-sdk/sdk.js');
     expect(bareOut).toContain('<div>Minimal plugin</div>');
 
     const withSdk =
       '<html><head><script src="workbench-plugin://__sdk/sdk.js"></script></head><body></body></html>';
     const dedupOut = injectPluginHtmlHead(withSdk, true, 'sky');
     expect(dedupOut).toContain('id="__desksill-init-theme"');
-    expect(dedupOut.match(/workbench-plugin:\/\/__sdk\/sdk\.js/g)).toHaveLength(1);
+    expect(dedupOut).not.toContain('workbench-plugin://__sdk/sdk.js');
+    expect(dedupOut.match(/workbench-plugin:\/\/desksill-sdk\/sdk\.js/g)).toHaveLength(1);
   });
 
   it('blends background seamlessly and marks widget mode when isWidget=true', () => {
@@ -69,7 +70,7 @@ describe('plugin theme init injection', () => {
     expect(darkWidget).toContain("--bg-app:#181b25;");
     expect(darkWidget).toContain("dataset.desksillMode='widget'");
     expect(darkWidget).toContain('overflow-x:hidden');
-    expect(darkWidget).toContain('workbench-plugin://__sdk/sdk.js');
+    expect(darkWidget).toContain('workbench-plugin://desksill-sdk/sdk.js');
 
     const lightWidget = injectPluginHtmlHead(darkHtml, false, 'emerald', true);
     expect(lightWidget).toContain("--bg-app:#ffffff;");
