@@ -35,11 +35,11 @@
 
 | 你的电脑 | 推荐下载版本 | 体积 | 说明 |
 | :--- | :--- | :---: | :--- |
-| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.4.2-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-win-x64.zip)） | 待构建同步 | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
-| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.4.2-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe)） | 待构建同步 | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
-| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.4.2-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-Setup.exe)） | 待构建同步 | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
-| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.4.2-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.dmg)） | 待构建同步 | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.zip)） |
-| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.4.2-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.dmg)） | 待构建同步 | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.zip)） |
+| **Windows 10 / 11（免拦截推荐 · ZIP）** | **[⬇️ DeskSill-1.4.2-win-x64.zip](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-win-x64.zip)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-win-x64.zip)） | 170.3 MB | **绿色免安装压缩包**（不易被 Edge 下载栏拦截），解压后双击 `DeskSill.exe` 即可使用 |
+| **Windows 10 / 11（单文件便携版）** | **[⬇️ DeskSill-1.4.2-portable.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-portable.exe)） | 137.9 MB | **绿色免安装便携版**，双击即用，数据存在同目录，可放 U 盘带走 |
+| **Windows 10 / 11（安装版）** | **[⬇️ DeskSill-1.4.2-Setup.exe](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-Setup.exe)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-Setup.exe)） | 172.0 MB | 传统安装向导，支持自定义安装路径与自动创建桌面快捷方式 |
+| **macOS（M1 / M2 / M3 / M4 芯片）** | **[⬇️ DeskSill-1.4.2-mac-arm64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.dmg)） | 159.1 MB | Apple Silicon 原生版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-arm64.zip)） |
+| **macOS（Intel 芯片旧款 Mac）** | **[⬇️ DeskSill-1.4.2-mac-x64.dmg](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.dmg)**（[国内加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.dmg)） | 164.2 MB | Intel Mac 专用版本，打开后拖入「应用程序」即可（[ZIP 版](https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.zip) / [加速](https://gh-proxy.com/https://github.com/mmmmiss/DeskSill/releases/download/v1.4.2/DeskSill-1.4.2-mac-x64.zip)） |
 
 > ✨ **从 `v1.3.0` 起支持应用内一键在线更新**（覆盖 Windows 便携/安装/ZIP 与 macOS，支持 SHA256 校验与多源镜像一致性验证，原地升级 **100% 保留本地数据**）。已安装 `v1.3.0` / `v1.4.0` / `v1.4.1` 的用户在软件内点击「检查更新」即可无损升级到 `v1.4.2`；老版本（v1.1 / v1.2）覆盖下载一次即可。
 >
@@ -90,7 +90,7 @@
 - **6 款真实自然环境白噪音**：海浪拍岸、窗外细雨、山涧清泉、林间微风、篝火噼啪、夏夜虫鸣，可独立调音量。
 - **右侧沉浸音乐台 & 双轨白噪音混音**：内置 7 首精选离线专注纯音乐（列表/单曲/随机播放），支持多选导入本地音频，可与 6 款自然白噪音独立调音叠加。
 - **Windows 原生进程级勿扰模式**：基于系统 Core Audio / WASAPI，一键或开始专注时自动静音微信 / QQ / 飞书 / 浏览器 / 系统提示音，绝不静音 DeskSill 音频，关闭或退出自动恢复。
-- **极速启动与轻量瘦身（v1.4.0）**：优化冷启动与首次进入专注模式的加载速度，统一全局下拉/日期/开关控件体验，并精简资源体积，Windows 单文件便携版压缩至 199 MB。
+- **极速启动与轻量瘦身（v1.4.0–v1.4.2）**：优化冷启动与首次进入专注模式的加载速度，统一全局下拉/日期/开关控件体验，替换为原创 4K 动态壁纸后 Windows 单文件便携版进一步压缩至 **137.9 MB**。
 - **无限自定义**：支持**一键从本机 Wallpaper Engine 创意工坊导入动态壁纸**，也可导入任意本地 `.mp4 / .webm / .gif / 图片` 与 `.mp3 / .wav` 音频。
 - **专注不打扰**：开始专注自动进入纯净全屏，隐藏任务栏与多余控件；支持**点击退出 / 轻滑鼠标退出（高/低双档灵敏度）或按 `Esc` 立即平滑淡出**，计时后台不中断。
 
