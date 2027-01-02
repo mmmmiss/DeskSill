@@ -1,0 +1,28 @@
+name: 功能建议
+description: 提出新功能想法或交互体验改进
+title: "[Enhancement] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      placeholder: 描述你在使用 DeskSill 时遇到的不便或需求场景
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的解决方案
+      placeholder: 简要说明你希望如何实现或交互
+    validations:
+      required: true
+
+  - type: dropdown
+    id: willing_pr
+    attributes:
+      label: 是否愿意协助提交 PR
+      options:
+        - 愿意尝试提交 PR
+        - 仅提建议，欢迎他人认领

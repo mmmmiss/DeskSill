@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 官方插件库 DeskSill-Plugins
+    url: https://github.com/mmmmiss/DeskSill-Plugins
+    about: 浏览、反馈或投稿 DeskSill 官方/社区插件
+  - name: 贡献指南 CONTRIBUTING.md
+    url: https://github.com/mmmmiss/DeskSill/blob/main/CONTRIBUTING.md
+    about: 了解本地开发环境搭建、规范与 PR 提交流程

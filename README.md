@@ -273,6 +273,8 @@ npm run dist:mac
 > **自动跨平台发布**：仓库内置 `.github/workflows/release.yml`，推送 `v*` 标签即可通过 GitHub Actions 自动构建并发布 Windows + macOS 全套安装包。
 >
 > **插件开发文档**：请参阅 [PLUGIN-DEVELOPMENT.md](PLUGIN-DEVELOPMENT.md)。
+>
+> **参与贡献**：请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)，欢迎从 [Good First Issue](https://github.com/mmmmiss/DeskSill/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) 开始提交你的第一个 PR。
 
 </details>
 
