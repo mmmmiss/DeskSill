@@ -24,7 +24,7 @@ const BUNDLED_STATIC_IDS = [
   'study-anime-night',
 ];
 
-// B 组：4 款真 4K 60fps 写实自然无缝循环动态壁纸（与 2K 封面随本地资源包分发，详见 ASSETS-LICENSE.md）
+// B 组：4 款原创 4K 30fps 写实自然无缝循环动态壁纸（与 1280×720 封面随本地资源包分发，详见 ASSETS-LICENSE.md）
 const BUNDLED_LIVE_IDS = [
   'live-ocean',
   'live-fuji',

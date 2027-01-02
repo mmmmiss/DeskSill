@@ -1,8 +1,6 @@
 # 内置媒体资源授权说明 (Assets License)
 
-DeskSill 内置的 6 款 4K 静谧书房壁纸为本项目原创 AI 生成并经 Real-ESRGAN 4× 超分精修至 `3840×2160`（无水印、无第三方版权争议，随项目开源协议一并分发）；6 款自然环境录音来自 [Mixkit](https://mixkit.co/) 免费商用资源库（遵循 [Mixkit Free License](https://mixkit.co/license/)）；4 款真 4K 写实自然动态壁纸精选自 [MoeWalls](https://moewalls.com/) 社区公开动态壁纸。
-
-> **开源分发合规提示**：MoeWalls 平台动态壁纸主要面向个人桌面美化使用，并非统一的 CC0/MIT 商用再分发授权。若后续向 GitHub 公开发布开源仓库或公开商业分发，建议将这 4 个 `.mp4` 改为用户本地导入（通过内置「自定义导入 / Wallpaper Engine 导入」功能），或替换为原创/明确 CC0 授权视频。
+DeskSill 内置的 6 款 4K 静谧书房壁纸与 4 款 4K 无缝循环自然动态壁纸均为本项目原创生成/渲染（无水印、无第三方版权争议，随项目 MIT 开源协议一并分发）；6 款自然环境录音与 7 首专注纯音乐来自 [Mixkit](https://mixkit.co/) 免费商用资源库（遵循 [Mixkit Free License](https://mixkit.co/license/)）。
 
 ## A 组：内置 4K 原创静谧书房壁纸 (`resources/media/wallpapers/`)
 
@@ -17,16 +15,16 @@ DeskSill 内置的 6 款 4K 静谧书房壁纸为本项目原创 AI 生成并经
 | `study-anime-summer` | 晴夏海窗 | `3840×2160` | 日光微粒 | 海浪拍岸 | 本项目原创生成 + Real-ESRGAN Anime 4K 超分 |
 | `study-anime-night` | 星夜阁楼 | `3840×2160` | 星芒微闪 | 夏夜虫鸣 | 本项目原创生成 + Real-ESRGAN Anime 4K 超分 |
 
-## B 组：内置真 4K 写实自然无缝动态壁纸 (`resources/media/wallpapers/`)
+## B 组：内置原创 4K 无缝循环自然动态壁纸 (`resources/media/wallpapers/`)
 
-全部精选自 Wallpaper Engine / MoeWalls 真实摄影与写实自然 4K 无缝循环动态壁纸（H.264 `yuv420p`、`3840×2160`、`30fps`、`+faststart`、无音轨、零水印，经 NVENC 高保真压缩控制安装包体积），配套同源 `1280×720` 高清封面 `.jpg`：
+全部由 DeskSill 原创生成写实自然底图，并经程序化整数周期无缝循环动效渲染（海浪波纹与云层呼吸、樱枝轻曳与花瓣飘落、草浪风涌与光尘微浮、湖面微澜与金秋落叶），输出为 H.264 High `yuv420p`、`3840×2160`、`30fps`、`12s`、`bt709`、`+faststart`、无音轨、零水印，随项目 MIT 协议开放分发，配套同源 `1280×720` 高清封面 `.jpg`：
 
-| 场景 ID | 中文名称 | 分辨率与帧率 | 体积 | 来源页面 |
+| 场景 ID | 中文名称 | 分辨率与时长 | 体积 | 来源与授权 |
 | :--- | :--- | :--- | :--- | :--- |
-| `live-ocean` | 蓝天碧海 | `3840×2160` / `30fps` / 零水印 | `30.1 MB` | https://moewalls.com/landscape/blue-ocean-live-wallpaper/ |
-| `live-fuji` | 樱花富士 | `3840×2160` / `30fps` / 裁边去水印 | `21.5 MB` | https://moewalls.com/landscape/spring-sakura-mount-fuji-live-wallpaper/ |
-| `live-meadow` | 晴空草坡 | `3840×2160` / `30fps` / 零水印 | `20.6 MB` | https://moewalls.com/landscape/green-meadow-under-blue-sky-live-wallpaper/ |
-| `live-autumn` | 金秋静湖 | `3840×2160` / `30fps` / 裁边去水印 | `23.5 MB` | https://moewalls.com/landscape/autumn-forest-lake-live-wallpaper/ |
+| `live-ocean` | 蓝天碧海 | `3840×2160` / `30fps` / `12s` / 零水印 | `9.75 MB` | 本项目原创生成 + 程序化无缝循环渲染（MIT） |
+| `live-fuji` | 樱花富士 | `3840×2160` / `30fps` / `12s` / 零水印 | `10.12 MB` | 本项目原创生成 + 程序化无缝循环渲染（MIT） |
+| `live-meadow` | 晴空草坡 | `3840×2160` / `30fps` / `12s` / 零水印 | `9.93 MB` | 本项目原创生成 + 程序化无缝循环渲染（MIT） |
+| `live-autumn` | 金秋静湖 | `3840×2160` / `30fps` / `12s` / 零水印 | `4.03 MB` | 本项目原创生成 + 程序化无缝循环渲染（MIT） |
 
 ## 内置真实自然录音 (`resources/media/sounds/`)
 
